@@ -98,6 +98,7 @@ export class AuthRepository {
         .returning(),
       "spaces",
     );
+
     await db.insert(organizationMembers).values({
       publicId: newPublicId("mem"),
       organizationId: organization.id,
@@ -105,6 +106,11 @@ export class AuthRepository {
       role: "admin",
     });
     return { organization, space, role: "admin" };
+  }
+
+  /** AGI-2 Q1=A：把当前用户的「改名提示」记为已看过；幂等。 */
+  async markRenameHintSeen(db: AppExecutor, userId: Pk): Promise<void> {
+    await db.update(users).set({ renameHintSeen: true }).where(eq(users.id, userId));
   }
 
   async insertSession(

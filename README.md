@@ -1,6 +1,6 @@
 # Aguila
 
-AI 时代的 CRM：对话为主、界面确认、对象可插拔。**当前仓库是 0.0.1 的全栈脚手架 + 邮箱验证码登录**——可安装、可迁移、可启动、可测试、可持续迭代；业务对象尚未开始。
+AI 时代的 CRM：对话为主、界面确认、对象可插拔。**当前仓库是 0.0.1 的全栈脚手架 + 邮箱验证码登录 + 组织 / 空间两层（切换器、组织设置、改名）**——可安装、可迁移、可启动、可测试、可持续迭代；业务对象尚未开始。
 
 ## 技术栈
 
@@ -19,11 +19,11 @@ AI 时代的 CRM：对话为主、界面确认、对象可插拔。**当前仓�
 ```
 .
 ├─ apps/
-│  ├─ server/            NestJS API：auth / mailer / context / config / common / db / health / storage
+│  ├─ server/            NestJS API：auth / org / mailer / context / config / common / db / health / storage
 │  │  ├─ drizzle/        纯 SQL 迁移 + meta 快照（进仓库）
 │  │  └─ src/            main.ts → app.module.ts → app.setup.ts（HTTP 装配，e2e 与生产共用）
-│  └─ web/               React 单页：features/auth（登录）、features/settings（设置）、features/health、components/layout
-│     └─ e2e/            Playwright：登录 / 路由 / 冒烟
+│  └─ web/               React 单页：features/auth（登录）、features/organizations（组织设置）、features/settings（设置分区与账户）、features/health、components/layout（侧栏、空间切换器）
+│     └─ e2e/            Playwright：登录 / 路由 / 冒烟 / 组织与空间
 ├─ docs/adr/             架构决定记录（0001 对外 id 与主键分离）
 ├─ compose.yaml          本地 PostgreSQL 16
 ├─ .env.example          环境变量样例
@@ -100,8 +100,12 @@ macOS 安装 Node 22（不改默认 node）：`brew install node@22` 后在当�
 - `GET /api/health` → `200 { status:"ok", version, timestamp, uptimeSeconds, checks:{ database:{ status:"ok", latencyMs } } }`；数据库不可达 → `503`，`status:"degraded"`，不含连接细节。
 - 认证（`/api/auth/*`，详见 `/api/docs`）：
   - `POST /api/auth/codes { email }` → `200 { expiresInSeconds: 600, resendAfterSeconds: 60 }`。未注册与已注册邮箱的响应**字节级一致**。`429 RATE_LIMITED`「请稍后再试」（60 秒冷却 / 邮箱每小时 10 次 / IP 每小时 30 次，`details.retryAfterSeconds`）；`503 EMAIL_SEND_FAILED`「验证码发送失败，请稍后重试」（发信失败不触发冷却，可立刻重试）。
-  - `POST /api/auth/verify { email, code }` → `200 { user, organization, space }` + 会话 Cookie；未注册邮箱自动建账号 + 个人组织 + 默认空间。`400 OTP_INCORRECT`（`details.attemptsRemaining`）/ `OTP_LOCKED`（连错 5 次）/ `OTP_EXPIRED`。
-  - `GET /api/auth/me` → 当前会话；`POST /api/auth/logout` → `204` 并吊销会话。
+  - `POST /api/auth/verify { email, code }` → `200 { user, organization, space, tips }` + 会话 Cookie；未注册邮箱自动建账号 + 个人组织 + 默认空间。`400 OTP_INCORRECT`（`details.attemptsRemaining`）/ `OTP_LOCKED`（连错 5 次）/ `OTP_EXPIRED`。
+  - `GET /api/auth/me` → 当前会话 `{ user, organization, space, tips:{ renameHintSeen } }`；`POST /api/auth/logout` → `204` 并吊销会话；`PUT /api/auth/me/tips/rename-hint` → `204`，把首次进入提示记为已看过（幂等）。
+- 组织与空间（`/api/organizations/*`、`/api/spaces/*`，id 一律对外 id）：
+  - `GET /api/organizations/current` → `{ organization:{ id, name }, role, spaces:[{ id, name, isDefault, isCurrent }] }`；`GET /api/organizations/current/members` → `{ members:[{ id, user:{ id, email }, role, joinedAt }] }`。
+  - `PATCH /api/organizations/current { name }` / `PATCH /api/spaces/:spaceId { name }` → `200 { id, name }`。名称去首尾空白后 1–64 字符，允许重名；`400` 空名或超长、`403` 不是组织管理员、`404` 空间不在当前组织。
+  - `POST /api/spaces { name }` → 恒 `409 SPACE_LIMIT_REACHED`「0.0.1 每个组织只能有一个空间」（接口只为给出口径一致的拒绝）。
 - 错误体统一为 `{ error:{ code, message, requestId, details } }`，`code` 取 `VALIDATION_ERROR | UNAUTHORIZED | FORBIDDEN | NOT_FOUND | METHOD_NOT_ALLOWED | CONFLICT | RATE_LIMITED | SERVICE_UNAVAILABLE | INTERNAL_ERROR` 及各接口自定义码；`message` 为中文用户可读文案，不含堆栈与内部信息。
 - 请求 ID：读取合法的 `X-Request-Id`，否则生成 UUID；回写同名响应头并进入日志。`authorization` / `cookie` 请求头与 `set-cookie` 响应头在日志中脱敏。
 - OpenAPI：`/api/docs`（Swagger UI）与 `/api/docs-json`。
@@ -112,16 +116,16 @@ macOS 安装 Node 22（不改默认 node）：`brew install node@22` 后在当�
 - **认证**：邮箱验证码一个入口完成注册与登录。验证码 6 位、10 分钟有效、60 秒冷却、连错 5 次作废；只存 `HMAC-SHA256(AUTH_SECRET, email:code)`，任何日志与响应不含明文。同邮箱的发码 / 验证在事务内持有 `pg_advisory_xact_lock`，并发请求不会各发一封。
 - **会话**：`sessions` 表 + HttpOnly Cookie `aguila_session`（SameSite=Lax、生产 Secure、7 天）；库里只存 token 的 SHA-256；`AuthMiddleware` 解析会话写入 `req.auth` 与请求上下文，全局 `AuthGuard` 对非 `@Public()` 路由要求会话。任意接口 401 → 前端回登录页并提示登录状态已失效。
 - **对外 id**（`docs/adr/0001-public-ids.md`）：实体表主键 `bigint identity` 只在库内使用；`public_id`（实体前缀 + 16 位 base62）是唯一出口。响应里的 `id` 一律是对外 id，入参里的实体 id 由 controller 校验格式、repository 解析成主键。新表、新接口不例外。
-- **多租户**：请求上下文由会话派生 `{ userId, organizationId, spaceId }`（`@CurrentSpaceId()` 读空间主键）；0.0.1 每组织一个默认空间（`spaces` 部分唯一索引）。业务表落地时强制带 `space_id` 并在 repository 层统一过滤。
+- **多租户**：请求上下文由会话派生 `{ userId, organizationId, spaceId }`（`@CurrentSpaceId()` 读空间主键）；0.0.1 每组织一个默认空间（`spaces` 部分唯一索引）。业务表落地时强制带 `space_id` 并在 repository 层统一过滤。`org` 模块的组织 / 空间 / 成员查询全部带 `organization_id`，空间按 `public_id + organization_id` 解析；改名要求 `organization_members.role = admin`（`@CurrentUser()` 取会话上下文）。
 - **迁移**：纯 SQL、forward-only，文件进仓库；每个文件头部注释写明回滚 SQL。
 - **文件存储**：只从 `FILE_STORAGE_DIR` 取根目录；上传 / 下载 / 路径归一化与防穿越 / workspace 鉴权 / 50MB 上传随 AGI-12 落地；文件二进制不入库。开发用邮件出站也在这棵目录下（`mail-outbox/`）。
 - **日志**：`LoggerModule`（nestjs-pino）；健康检查不记访问日志；pino-http 默认不记录请求体。
-- **前端**：语义 token 只在 `apps/web/src/index.css` 定义（`--ring` 取更深 neutral 以保证焦点环 ≥3:1；`muted-foreground` 只放在 background / card / popover 上）；组件只用 `bg-background` 一类语义类，不出现 hex。按钮 / 输入框 / 导航 / 图标按钮高 44px；验证码每格 48×52px；状态区 `aria-live`；错误用 `role="alert"`；Toast 右下、宽 400、可关闭、不自动消失。接口调用统一走 `lib/api.ts`（Zod 校验 + 统一错误体）。主题切换记忆在 `localStorage("aguila-theme")`，首次跟随系统。
-- **测试**：HTTP 契约测试用 `configureApp` 装配（与生产同一路径）；`auth.e2e-spec` 跑真实 PostgreSQL 与文件出站；Playwright 跑生产形态。
+- **前端**：语义 token 只在 `apps/web/src/index.css` 定义（`--ring` 取更深 neutral 以保证焦点环 ≥3:1；`muted-foreground` 只放在 background / card / popover 上）；组件只用 `bg-background` 一类语义类，不出现 hex。按钮 / 输入框 / 导航 / 图标按钮高 44px（菜单项与行内小按钮 36px，AGI-2 定稿）；验证码每格 48×52px；侧栏用 shadcn Sidebar（240px；桌面固定不折叠，<768px 收为抽屉），顶部空间切换器是 DropdownMenu；浏览器标题空间页「{空间名} · Aguila」、设置页「设置 · {空间名} · Aguila」；状态区 `aria-live`；错误用 `role="alert"`；Toast 右下、宽 400、可关闭、不自动消失。接口调用统一走 `lib/api.ts`（Zod 校验 + 统一错误体）。主题切换记忆在 `localStorage("aguila-theme")`，首次跟随系统。
+- **测试**：HTTP 契约测试用 `configureApp` 装配（与生产同一路径）；`auth.e2e-spec` / `org.e2e-spec` 跑真实 PostgreSQL 与文件出站；Playwright 跑生产形态。
 
 ## 当前不包含
 
-业务对象（客户 / 联系人 / 任务 / 商机 / 合同 / 回款）、视图、workflow、角色模板、对话助理与审批、pg-boss 队列、SSE、文件上传下载、多语言、组织与空间管理界面、成员管理。这些按 `.xwing-task` 需求批次逐条落地；队列与 LLM harness（pi SDK）将在对应需求引入，基线已定（pg-boss、方案 B）。
+业务对象（客户 / 联系人 / 任务 / 商机 / 合同 / 回款）、视图、workflow、角色模板、对话助理与审批、pg-boss 队列、SSE、文件上传下载、多语言、新建 / 删除空间、成员管理。这些按 `.xwing-task` 需求批次逐条落地；队列与 LLM harness（pi SDK）将在对应需求引入，基线已定（pg-boss、方案 B）。
 
 ## 常见问题
 

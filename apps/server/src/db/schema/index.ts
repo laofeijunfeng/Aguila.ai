@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { Pk, PublicId } from "../public-id.js";
 
-// Drizzle schema。0001_auth：账号 / 组织 / 空间 / 验证码 / 会话（AGI-1，Q1–Q8 全 A）。
+// Drizzle schema。0001_auth：账号 / 组织 / 空间 / 验证码 / 会话（AGI-1，Q1–Q8 全 A）；0002_rename_hint：一次性提示已看过（AGI-2，Q1=A）。
 // 约定：实体表主键 bigint identity 只在库内用；public_id 是唯一出口（docs/adr/0001-public-ids.md）。
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
@@ -25,6 +25,8 @@ export const users = pgTable("users", {
   publicId: text("public_id").$type<PublicId<"usr">>().notNull().unique(),
   email: text("email").notNull().unique(),
   createdAt: createdAt(),
+  /** AGI-2 Q1=A：「组织名和空间名都可以修改」提示是否已看过；服务端记录，换设备不再出现。 */
+  renameHintSeen: boolean("rename_hint_seen").notNull().default(false),
 });
 
 export const organizations = pgTable("organizations", {

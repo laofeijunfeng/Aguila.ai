@@ -1,0 +1,7 @@
+import { z } from "zod";
+
+export type PublicIdPrefix = "usr" | "org" | "spc" | "mem";
+
+/** 对外 id：实体前缀 + 16 位 base62（docs/adr/0001-public-ids.md）。前缀防止把用户 id 传到空间参数里。 */
+export const publicId = (prefix: PublicIdPrefix) =>
+  z.string().regex(new RegExp(`^${prefix}_[0-9A-Za-z]{16}$`));

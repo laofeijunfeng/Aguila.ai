@@ -5,7 +5,9 @@ import { Toaster } from "@/components/ui/sonner";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { RequireSession, SessionProvider } from "@/features/auth/SessionContext";
 import { HealthPage } from "@/features/health/HealthPage";
-import { SettingsPage } from "@/features/settings/SettingsPage";
+import { OrganizationSettings } from "@/features/organizations/OrganizationSettings";
+import { AccountSettings } from "@/features/settings/AccountSettings";
+import { SettingsLayout } from "@/features/settings/SettingsLayout";
 
 export default function App() {
   return (
@@ -24,22 +26,14 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route element={<RequireSession />}>
-          <Route
-            path="/"
-            element={
-              <AppShell>
-                <HealthPage />
-              </AppShell>
-            }
-          />
-          <Route
-            path="/settings"
-            element={
-              <AppShell>
-                <SettingsPage />
-              </AppShell>
-            }
-          />
+          {/* 布局路由：侧栏 + 内容区；/ 与 /settings* 共用同一个实例 */}
+          <Route element={<AppShell />}>
+            <Route path="/" element={<HealthPage />} />
+            <Route path="/settings" element={<SettingsLayout />}>
+              <Route index element={<AccountSettings />} />
+              <Route path="organization" element={<OrganizationSettings />} />
+            </Route>
+          </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

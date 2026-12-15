@@ -5,6 +5,8 @@ export interface SessionInfo {
   user: { id: PublicId<"usr">; email: string };
   organization: { id: PublicId<"org">; name: string };
   space: { id: PublicId<"spc">; name: string };
+  /** 一次性提示的已看过状态（AGI-2 Q1=A 服务端记录）。 */
+  tips: { renameHintSeen: boolean };
 }
 
 /** 已通过会话认证的请求上下文；主键只在服务端使用，随请求上下文传给 repository 层。 */

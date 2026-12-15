@@ -12,6 +12,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { Spinner } from "@/components/ui/spinner";
 import { ApiError, api } from "@/lib/api";
 import { toastError } from "@/lib/toast";
+import { useDocumentTitle } from "@/lib/document-title";
 import { sendCodeResponseSchema, sessionInfoSchema } from "./schema";
 import { useSession } from "./useSession";
 
@@ -65,6 +66,7 @@ function useCountdown(
 export function LoginPage() {
   const session = useSession();
   const navigate = useNavigate();
+  useDocumentTitle("Aguila");
   // 「登录状态已失效」只在进入登录页时说明一次
   const [expiredNotice] = useState(session.state.status === "anonymous" && session.state.expired);
   const { clearExpired } = session;
@@ -86,6 +88,15 @@ export function LoginPage() {
   const emailRef = useRef<HTMLInputElement>(null);
   const otpRef = useRef<HTMLInputElement>(null);
   const [remaining, setNow] = useCountdown(cooldown);
+
+  // 出错后把焦点还给输入框：输入框在提交 / 校验期间是 disabled，期间 focus() 无效，
+  // 所以等 sending / verifying 结束、错误标记落下后再聚焦（AGI-2 修：原来在 handler 里直接 focus，时序不稳）
+  useEffect(() => {
+    if (sendFailed && !sending) emailRef.current?.focus();
+  }, [sendFailed, sending]);
+  useEffect(() => {
+    if (otpInvalid && !verifying && locked === null) otpRef.current?.focus();
+  }, [otpInvalid, verifying, locked]);
 
   /** 同时校准时钟，避免用陈旧的 now 推出 61 秒这种数字。 */
   function startCooldown(seconds: number) {
@@ -143,7 +154,6 @@ export function LoginPage() {
         setStep("code");
       } else if (outcome === "failed") {
         setSendFailed(true);
-        emailRef.current?.focus();
       }
     } finally {
       setSending(false);
@@ -168,7 +178,6 @@ export function LoginPage() {
         notify(COPY.incorrect.title, COPY.incorrect.description);
         setOtpInvalid(true);
         setCode("");
-        otpRef.current?.focus();
       } else if (error.code === "OTP_LOCKED") {
         notify(COPY.locked.title, COPY.locked.description);
         setLocked("attempts");

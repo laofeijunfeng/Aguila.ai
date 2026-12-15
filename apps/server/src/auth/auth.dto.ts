@@ -32,6 +32,11 @@ export class NamedDto extends PublicIdDto {
   name!: string;
 }
 
+export class TipsDto {
+  @ApiProperty({ description: "「组织名和空间名都可以修改」提示是否已看过（看过后不再出现）" })
+  renameHintSeen!: boolean;
+}
+
 export class SessionInfoDto {
   @ApiProperty({ type: UserDto })
   user!: UserDto;
@@ -41,6 +46,9 @@ export class SessionInfoDto {
 
   @ApiProperty({ type: NamedDto })
   space!: NamedDto;
+
+  @ApiProperty({ type: TipsDto })
+  tips!: TipsDto;
 }
 
 export class SendCodeResponseDto {

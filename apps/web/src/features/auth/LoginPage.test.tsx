@@ -99,7 +99,8 @@ describe("LoginPage 第 1 步", () => {
     expect(screen.getByRole("heading", { level: 1, name: "登录或注册" })).toBeInTheDocument();
     expect(screen.getByLabelText("邮箱")).toHaveValue(EMAIL);
     expect(screen.getByLabelText("邮箱")).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByLabelText("邮箱")).toHaveFocus();
+    // 焦点在 Toast 之后才回到邮箱框（异步），用 waitFor 等
+    await waitFor(() => expect(screen.getByLabelText("邮箱")).toHaveFocus());
     expect(screen.getByRole("button", { name: "发送验证码" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "发送验证码" }));
     await screen.findByRole("heading", { level: 1, name: "输入验证码" });
@@ -188,7 +189,7 @@ describe("LoginPage 第 2 步", () => {
     expect(screen.getByText("请重新输入；连续输错 5 次后该验证码作废。")).toBeInTheDocument();
     await waitFor(() => expect(otpInput()).toHaveValue(""));
     expect(otpInput()).toHaveAttribute("aria-invalid", "true");
-    expect(otpInput()).toHaveFocus();
+    await waitFor(() => expect(otpInput()).toHaveFocus());
     await typeCode("000001");
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/"));
   });

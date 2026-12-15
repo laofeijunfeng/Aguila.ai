@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable, Logger } from "@nestjs/common";
 import { ApiException } from "../common/api.exception.js";
 import { DbService } from "../db/db.service.js";
+import type { Pk } from "../db/public-id.js";
 import { EnvService } from "../config/env.service.js";
 import { MAILER, type Mailer } from "../mailer/mailer.js";
 import { AuthRepository } from "./auth.repository.js";
@@ -180,6 +181,7 @@ export class AuthService {
             name: membership.organization.name,
           },
           space: { id: membership.space.publicId, name: membership.space.name },
+          tips: { renameHintSeen: user.renameHintSeen },
         },
       };
     });
@@ -195,5 +197,10 @@ export class AuthService {
       );
     }
     return { token: outcome.token, info: outcome.info };
+  }
+
+  /** AGI-2 Q1=A：首次进入提示被关掉后调用；幂等，前端失败不重试（下次登录会再出现）。 */
+  markRenameHintSeen(userId: Pk): Promise<void> {
+    return this.repository.markRenameHintSeen(this.db.db, userId);
   }
 }

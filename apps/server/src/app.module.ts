@@ -13,6 +13,7 @@ import { EnvService } from "./config/env.service.js";
 import { ContextModule } from "./context/context.module.js";
 import { DbModule } from "./db/db.module.js";
 import { HealthModule } from "./health/health.module.js";
+import { OrgModule } from "./org/org.module.js";
 import { StorageModule } from "./storage/storage.module.js";
 
 @Module({
@@ -33,6 +34,7 @@ import { StorageModule } from "./storage/storage.module.js";
     StorageModule,
     AuthModule,
     HealthModule,
+    OrgModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: HttpErrorFilter },

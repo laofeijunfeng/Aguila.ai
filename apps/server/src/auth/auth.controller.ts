@@ -1,5 +1,6 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Put, Req, Res } from "@nestjs/common";
 import {
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiServiceUnavailableResponse,
@@ -79,5 +80,17 @@ export class AuthController {
       await this.sessions.revoke(request.auth.token);
     }
     response.clearCookie(SESSION_COOKIE, sessionCookieOptions(this.env.nodeEnv));
+  }
+
+  @Put("me/tips/rename-hint")
+  @HttpCode(204)
+  @ApiOperation({ summary: "把首次进入提示「组织名和空间名都可以修改」记为已看过（幂等）" })
+  @ApiNoContentResponse({ description: "已记录" })
+  @ApiUnauthorizedResponse({ type: ErrorResponseDto })
+  async seenRenameHint(@Req() request: Request): Promise<void> {
+    if (!request.auth) {
+      throw new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "请先登录");
+    }
+    await this.auth.markRenameHintSeen(request.auth.userId);
   }
 }

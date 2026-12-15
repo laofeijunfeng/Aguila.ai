@@ -50,6 +50,7 @@ export class SessionService {
         user: { id: found.user.publicId, email: found.user.email },
         organization: { id: found.organization.publicId, name: found.organization.name },
         space: { id: found.space.publicId, name: found.space.name },
+        tips: { renameHintSeen: found.user.renameHintSeen },
       },
     };
   }
