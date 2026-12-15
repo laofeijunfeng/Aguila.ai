@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -8,7 +8,9 @@ import {
   jsonResponse,
   mockRoutes,
   ORGANIZATION_OVERVIEW,
+  ORGANIZATIONS,
   SESSION_INFO,
+  SESSION_WITHOUT_ORGANIZATION,
   shellRoutes,
 } from "./test/http";
 
@@ -102,15 +104,17 @@ describe("App 路由与会话", () => {
     expect(screen.getByRole("button", { name: "退出登录" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "设置" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "账户" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "组织设置" })).not.toHaveAttribute("aria-current");
+    expect(await screen.findByRole("link", { name: "组织设置" })).not.toHaveAttribute(
+      "aria-current",
+    );
   });
 
   it("/settings/organization 可直达：组织设置三张卡，分区导航「组织设置」为当前页", async () => {
     vi.stubGlobal("fetch", authedRoutes());
     renderAt("/settings/organization");
-    expect(
-      await screen.findByText("组织名称", { selector: "[data-slot=card-title]" }),
-    ).toBeVisible();
+    // 「组织设置」链接只在概览确认是管理员后出现：等组织名称就绪再查导航
+    expect(await screen.findByTestId("organization-name")).toBeVisible();
+    expect(screen.getByText("组织名称", { selector: "[data-slot=card-title]" })).toBeVisible();
     expect(screen.getByText("成员", { selector: "[data-slot=card-title]" })).toBeVisible();
     expect(screen.getByText("空间", { selector: "[data-slot=card-title]" })).toBeVisible();
     expect(screen.getByRole("link", { name: "组织设置" })).toHaveAttribute("aria-current", "page");
@@ -157,6 +161,94 @@ describe("App 路由与会话", () => {
     expect(screen.getByRole("heading", { level: 1, name: "系统状态" })).toBeInTheDocument();
     expect(screen.getByTestId("switcher-space")).not.toHaveTextContent(
       ORGANIZATION_OVERVIEW.spaces[0].id,
+    );
+  });
+
+  it("成员直达 /settings/organization：整页「需要组织管理员」、没有「组织设置」链接、标题「组织设置 · {空间名} · Aguila」；返回首页后标题恢复", async () => {
+    vi.stubGlobal(
+      "fetch",
+      mockRoutes(
+        shellRoutes({
+          "/api/health": () => jsonResponse(200, HEALTH_OK),
+          "/api/organizations/current": () =>
+            jsonResponse(200, { ...ORGANIZATION_OVERVIEW, role: "member" }),
+          "/api/organizations": () =>
+            jsonResponse(200, {
+              organizations: [{ ...ORGANIZATIONS.organizations[0]!, role: "member" }],
+            }),
+        }),
+      ),
+    );
+    renderAt("/settings/organization");
+    const page = await screen.findByTestId("admin-required-page");
+    expect(
+      within(page).getByRole("heading", { level: 1, name: "需要组织管理员" }),
+    ).toBeInTheDocument();
+    // 在应用壳内：侧栏还在，但没有组织设置的入口
+    expect(screen.getByRole("complementary", { name: "侧边栏" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "组织设置" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("组织名称", { selector: "[data-slot=card-title]" }),
+    ).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.title).toBe(`组织设置 · ${SESSION_INFO.space.name} · Aguila`),
+    );
+
+    fireEvent.click(within(page).getByRole("button", { name: "返回空间首页" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "系统状态" })).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("/");
+    expect(document.title).toBe(`${SESSION_INFO.space.name} · Aguila`);
+  });
+
+  it("成员在 /settings：账户照常可用，分区导航里没有「组织设置」", async () => {
+    vi.stubGlobal(
+      "fetch",
+      mockRoutes(
+        shellRoutes({
+          "/api/organizations/current": () =>
+            jsonResponse(200, { ...ORGANIZATION_OVERVIEW, role: "member" }),
+        }),
+      ),
+    );
+    renderAt("/settings");
+    expect(await screen.findByRole("button", { name: "退出登录" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("link", { name: "账户" })).toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: "组织设置" })).not.toBeInTheDocument();
+  });
+
+  it("登录了但一个组织都不剩：任意受保护路径都落到整页「你已不在任何组织」，不进应用壳，标题「Aguila」", async () => {
+    vi.stubGlobal(
+      "fetch",
+      mockRoutes(
+        shellRoutes({
+          "/api/auth/me": () => jsonResponse(200, SESSION_WITHOUT_ORGANIZATION),
+          "/api/health": () => jsonResponse(200, HEALTH_OK),
+        }),
+      ),
+    );
+    renderAt("/settings/organization");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "你已不在任何组织" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("no-organization-page")).toHaveTextContent(
+      "你可以创建一个新组织，或请其他组织的管理员添加你的邮箱。",
+    );
+    expect(screen.queryByRole("complementary", { name: "侧边栏" })).not.toBeInTheDocument();
+    expect(screen.getByText("Aguila", { exact: true })).toBeInTheDocument();
+    expect(document.title).toBe("Aguila");
+  });
+
+  it("/spaces/:spaceId 就是当前空间 → 直接回 /，不发切换请求", async () => {
+    const fetchMock = mockRoutes(
+      shellRoutes({ "/api/health": () => jsonResponse(200, HEALTH_OK) }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderAt(`/spaces/${SESSION_INFO.space.id}`);
+    expect(await screen.findByRole("heading", { level: 1, name: "系统状态" })).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("/");
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      "/api/auth/me/space",
+      expect.objectContaining({ method: "PUT" }),
     );
   });
 });

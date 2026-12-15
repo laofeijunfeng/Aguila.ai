@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, vi } from "vitest";
 
 // jsdom 没有 elementFromPoint；input-otp 在聚焦后的定时器里会调用它
@@ -33,9 +34,10 @@ class ResizeObserverStub {
 }
 vi.stubGlobal("ResizeObserver", ResizeObserverStub);
 
-// 未开启 vitest globals 时 Testing Library 不会自动卸载，这里显式清理
+// sonner 的 Toast 队列是模块级的，不自动消失的 Toast 会跨用例留下来：每个用例结束后清空
 afterEach(() => {
   cleanup();
+  toast.dismiss();
   vi.unstubAllGlobals();
   document.documentElement.classList.remove("dark");
   localStorage.clear();

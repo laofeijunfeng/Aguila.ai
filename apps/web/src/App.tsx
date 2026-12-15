@@ -5,7 +5,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { RequireSession, SessionProvider } from "@/features/auth/SessionContext";
 import { HealthPage } from "@/features/health/HealthPage";
-import { OrganizationSettings } from "@/features/organizations/OrganizationSettings";
+import { EnterSpace } from "@/features/organizations/EnterSpace";
+import { OrganizationSettingsRoute } from "@/features/organizations/OrganizationSettingsRoute";
 import { AccountSettings } from "@/features/settings/AccountSettings";
 import { SettingsLayout } from "@/features/settings/SettingsLayout";
 
@@ -26,13 +27,16 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route element={<RequireSession />}>
-          {/* 布局路由：侧栏 + 内容区；/ 与 /settings* 共用同一个实例 */}
+          {/* 布局路由：侧栏 + 内容区；/、/spaces/* 与 /settings* 共用同一个实例 */}
           <Route element={<AppShell />}>
             <Route path="/" element={<HealthPage />} />
+            {/* 切换空间：切换器菜单项与直达网址共用（/settings/* 不会被它吞掉） */}
+            <Route path="/spaces/:spaceId" element={<EnterSpace />} />
             <Route path="/settings" element={<SettingsLayout />}>
               <Route index element={<AccountSettings />} />
-              <Route path="organization" element={<OrganizationSettings />} />
             </Route>
+            {/* 独立于 SettingsLayout：成员直达时整页「需要组织管理员」，不带设置页的骨架 */}
+            <Route path="/settings/organization" element={<OrganizationSettingsRoute />} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

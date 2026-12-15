@@ -1,7 +1,9 @@
 import { ApiProperty } from "@nestjs/swagger";
-import { IsString, Matches } from "class-validator";
-import { publicIdPattern, type PublicId } from "../db/public-id.js";
-import type { OrgRole, SpaceSummary } from "./org.types.js";
+import { IsIn, IsString, Matches } from "class-validator";
+import { EmailDto } from "../auth/auth.dto.js";
+import type { OrgRole } from "../auth/auth.types.js";
+import { publicIdPattern, publicIdPatternAny, type PublicId } from "../db/public-id.js";
+import type { JoinedOrganization, MemberItem, SpaceSummary } from "./org.types.js";
 
 /** 名称只校验类型；非空与长度规则在 OrgService（单一来源，接口与将来的助理工具共用）。 */
 export class RenameSpaceDto {
@@ -37,6 +39,26 @@ export class SpaceParamsDto {
   spaceId!: PublicId<"spc">;
 }
 
+/** AGI-3：添加成员只收邮箱（服务端去空白并转小写）；未注册邮箱也允许。 */
+export class AddMemberDto extends EmailDto {}
+
+export class MemberParamsDto {
+  @ApiProperty({
+    description: "成员行的对外 id：正式成员 mem_ 或待加入记录 pdm_",
+    example: "mem_7fK3qQ9mZx2PwR5t",
+  })
+  @Matches(new RegExp(publicIdPatternAny("mem", "pdm")), {
+    message: "id 必须是成员或待加入记录的对外 id",
+  })
+  id!: PublicId<"mem"> | PublicId<"pdm">;
+}
+
+export class UpdateMemberRoleDto {
+  @ApiProperty({ enum: ["admin", "member"], description: "新角色" })
+  @IsIn(["admin", "member"], { message: "角色只能是 admin 或 member" })
+  role!: OrgRole;
+}
+
 class NamedDto {
   @ApiProperty({ description: "对外 id（实体前缀 + 16 位）", example: "spc_7fK3qQ9mZx2PwR5t" })
   id!: string;
@@ -66,29 +88,61 @@ export class OrganizationOverviewDto {
   spaces!: SpaceSummary[];
 }
 
-class MemberUserDto {
-  @ApiProperty({ description: "成员用户的对外 id", example: "usr_7fK3qQ9mZx2PwR5t" })
+export class JoinedOrganizationDto {
+  @ApiProperty({ description: "组织的对外 id", example: "org_7fK3qQ9mZx2PwR5t" })
   id!: string;
+
+  @ApiProperty({ description: "组织名" })
+  name!: string;
+
+  @ApiProperty({ enum: ["admin", "member"], description: "本人在该组织的角色" })
+  role!: OrgRole;
+
+  @ApiProperty({ type: [SpaceSummaryDto] })
+  spaces!: SpaceSummary[];
+}
+
+export class JoinedOrganizationListDto {
+  @ApiProperty({ type: [JoinedOrganizationDto], description: "本人加入的全部组织，按加入时间升序" })
+  organizations!: JoinedOrganization[];
+}
+
+export class MemberItemDto {
+  @ApiProperty({ description: "成员行的对外 id（正式成员 mem_ / 待加入记录 pdm_）" })
+  id!: string;
+
+  @ApiProperty({
+    enum: ["pending", "active"],
+    description: "待加入（对方还没用该邮箱登录）或正式成员",
+  })
+  status!: MemberItem["status"];
 
   @ApiProperty({ description: "登录邮箱" })
   email!: string;
-}
 
-export class MemberSummaryDto {
-  @ApiProperty({ description: "成员关系的对外 id", example: "mem_7fK3qQ9mZx2PwR5t" })
-  id!: string;
-
-  @ApiProperty({ type: MemberUserDto })
-  user!: { id: string; email: string };
+  @ApiProperty({ nullable: true, description: "用户对外 id；待加入时为 null" })
+  userId!: string | null;
 
   @ApiProperty({ enum: ["admin", "member"] })
   role!: OrgRole;
 
-  @ApiProperty({ format: "date-time", description: "加入组织的时间（ISO 8601）" })
-  joinedAt!: string;
+  @ApiProperty({ format: "date-time", description: "添加到列表的时间（ISO 8601）" })
+  createdAt!: string;
+
+  @ApiProperty({
+    format: "date-time",
+    nullable: true,
+    description: "加入组织的时间（ISO 8601）；待加入时为 null",
+  })
+  joinedAt!: string | null;
 }
 
 export class MemberListDto {
-  @ApiProperty({ type: [MemberSummaryDto] })
-  members!: MemberSummaryDto[];
+  @ApiProperty({ type: [MemberItemDto] })
+  members!: MemberItem[];
+}
+
+export class MemberEnvelopeDto {
+  @ApiProperty({ type: MemberItemDto })
+  member!: MemberItem;
 }

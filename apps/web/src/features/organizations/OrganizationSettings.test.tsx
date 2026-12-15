@@ -8,6 +8,7 @@ import {
   jsonError,
   jsonResponse,
   mockRoutes,
+  ORGANIZATIONS,
   SESSION_INFO,
   shellRoutes,
   type Route,
@@ -38,7 +39,7 @@ function makeBackend() {
       state.orgPatches.push([body]);
       state.session = {
         ...state.session,
-        organization: { ...state.session.organization, name: body.name },
+        organization: { id: SESSION_INFO.organization.id, name: body.name },
       };
       state.overview = {
         ...state.overview,
@@ -51,7 +52,7 @@ function makeBackend() {
   const spaceRoute: Route = (init) => {
     const body = JSON.parse(String(init?.body)) as { name: string };
     state.spacePatches.push([body]);
-    state.session = { ...state.session, space: { ...state.session.space, name: body.name } };
+    state.session = { ...state.session, space: { id: SESSION_INFO.space.id, name: body.name } };
     state.overview = {
       ...state.overview,
       spaces: [{ ...state.overview.spaces[0]!, name: body.name }],
@@ -61,6 +62,17 @@ function makeBackend() {
   const routes: Record<string, Route> = shellRoutes({
     "/api/auth/me": () => jsonResponse(200, state.session),
     "/api/organizations/current": overviewRoute,
+    // 我加入的组织列表跟着概览走：改名后切换器菜单分组也是新名字
+    "/api/organizations": () =>
+      jsonResponse(200, {
+        organizations: [
+          {
+            ...state.overview.organization,
+            role: state.overview.role,
+            spaces: state.overview.spaces,
+          },
+        ],
+      }),
     [`/api/spaces/${SESSION_INFO.space.id}`]: spaceRoute,
   });
   return { state, routes };
@@ -144,7 +156,7 @@ describe("组织设置", () => {
     routes[`/api/spaces/${SESSION_INFO.space.id}`] = (init) => {
       if (fail) return jsonError(500, "INTERNAL_ERROR", "服务暂时不可用，请稍后重试");
       const body = JSON.parse(String(init?.body)) as { name: string };
-      state.session = { ...state.session, space: { ...state.session.space, name: body.name } };
+      state.session = { ...state.session, space: { id: SESSION_INFO.space.id, name: body.name } };
       return jsonResponse(200, { id: SESSION_INFO.space.id, name: body.name });
     };
     const fetchMock = renderAt("/settings/organization", routes);
@@ -195,14 +207,24 @@ describe("组织设置", () => {
     expect(screen.getByTestId("organization-name")).toHaveTextContent("林晓的销售团队");
   });
 
-  it("成员卡：创建者一行、Badge「组织管理员」、加入时间 YYYY-MM-DD；没有「添加成员」", async () => {
+  it("成员卡：待加入行置顶（Badge「待加入」、加入时间「—」）、自己那行标「（你）」、Badge「组织管理员」、加入时间 YYYY-MM-DD；卡头有「添加成员」", async () => {
     const { routes } = makeBackend();
     renderAt("/settings/organization", routes);
-    const row = await screen.findByTestId("member-row");
-    expect(within(row).getByText("li.wei@example.com")).toBeInTheDocument();
-    expect(within(row).getByText("组织管理员")).toBeInTheDocument();
-    expect(within(row).getByText(/^\d{4}-\d{2}-\d{2}$/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /添加成员/ })).not.toBeInTheDocument();
+    const rows = await screen.findAllByTestId("member-row");
+    expect(rows.map((row) => row.getAttribute("data-status"))).toEqual([
+      "pending",
+      "active",
+      "active",
+    ]);
+    const [pending, member, self] = rows;
+    expect(within(pending!).getByText("待加入")).toBeInTheDocument();
+    expect(within(pending!).getByText("—")).toBeInTheDocument();
+    expect(within(member!).getByText("成员")).toBeInTheDocument();
+    expect(within(self!).getByText("li.wei@example.com")).toBeInTheDocument();
+    expect(within(self!).getByText("（你）")).toBeInTheDocument();
+    expect(within(self!).getByText("组织管理员")).toBeInTheDocument();
+    expect(within(self!).getByText(/^\d{4}-\d{2}-\d{2}$/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "添加" })).toBeDisabled();
   });
 
   it("空间卡：名称 + Badge「默认空间」+「当前空间」+「重命名」；没有「新建空间」", async () => {
@@ -219,17 +241,29 @@ describe("组织设置", () => {
     expect(screen.queryByRole("button", { name: /新建空间/ })).not.toBeInTheDocument();
   });
 
-  it("非管理员（role=member）：不显示「编辑」与「重命名」", async () => {
+  it("非管理员（role=member）：整页「需要组织管理员」，不显示编辑入口、成员列表与「组织设置」链接", async () => {
     renderAt(
       "/settings/organization",
       shellRoutes({
         "/api/organizations/current": () => jsonResponse(200, { ...OVERVIEW, role: "member" }),
+        "/api/organizations": () =>
+          jsonResponse(200, {
+            organizations: [{ ...ORGANIZATIONS.organizations[0]!, role: "member" }],
+          }),
       }),
     );
-    await screen.findByTestId("member-row");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "需要组织管理员" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("admin-required-page")).toHaveTextContent(
+      "组织设置只能由组织管理员打开。如有需要，请联系组织管理员。",
+    );
     expect(screen.queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "重命名" })).not.toBeInTheDocument();
-    expect(screen.getByTestId("organization-name")).toBeInTheDocument();
+    expect(screen.queryByTestId("member-row")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "组织设置" })).not.toBeInTheDocument();
+    // 整页说明不带设置页的分区导航
+    expect(screen.queryByRole("link", { name: "账户" })).not.toBeInTheDocument();
   });
 
   it("概览加载失败 → 提示 + 重试后恢复；期间不显示空态", async () => {

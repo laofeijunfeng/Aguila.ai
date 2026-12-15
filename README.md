@@ -1,6 +1,6 @@
 # Aguila
 
-AI 时代的 CRM：对话为主、界面确认、对象可插拔。**当前仓库是 0.0.1 的全栈脚手架 + 邮箱验证码登录 + 组织 / 空间两层（切换器、组织设置、改名）**——可安装、可迁移、可启动、可测试、可持续迭代；业务对象尚未开始。
+AI 时代的 CRM：对话为主、界面确认、对象可插拔。**当前仓库是 0.0.1 的全栈脚手架 + 邮箱验证码登录 + 组织 / 空间两层（切换器、组织设置、改名）+ 成员管理（按邮箱添加、角色、移除、多组织切换）**——可安装、可迁移、可启动、可测试、可持续迭代；业务对象尚未开始。
 
 ## 技术栈
 
@@ -22,8 +22,8 @@ AI 时代的 CRM：对话为主、界面确认、对象可插拔。**当前仓�
 │  ├─ server/            NestJS API：auth / org / mailer / context / config / common / db / health / storage
 │  │  ├─ drizzle/        纯 SQL 迁移 + meta 快照（进仓库）
 │  │  └─ src/            main.ts → app.module.ts → app.setup.ts（HTTP 装配，e2e 与生产共用）
-│  └─ web/               React 单页：features/auth（登录）、features/organizations（组织设置）、features/settings（设置分区与账户）、features/health、components/layout（侧栏、空间切换器）
-│     └─ e2e/            Playwright：登录 / 路由 / 冒烟 / 组织与空间
+│  └─ web/               React 单页：features/auth（登录、会话）、features/organizations（组织设置、成员管理、切换空间、无组织 / 被拒整页）、features/settings（设置分区与账户）、features/health、components/layout（侧栏、空间切换器）
+│     └─ e2e/            Playwright：登录 / 路由 / 冒烟 / 组织与空间 / 成员管理
 ├─ docs/adr/             架构决定记录（0001 对外 id 与主键分离）
 ├─ compose.yaml          本地 PostgreSQL 16
 ├─ .env.example          环境变量样例
@@ -100,10 +100,18 @@ macOS 安装 Node 22（不改默认 node）：`brew install node@22` 后在当�
 - `GET /api/health` → `200 { status:"ok", version, timestamp, uptimeSeconds, checks:{ database:{ status:"ok", latencyMs } } }`；数据库不可达 → `503`，`status:"degraded"`，不含连接细节。
 - 认证（`/api/auth/*`，详见 `/api/docs`）：
   - `POST /api/auth/codes { email }` → `200 { expiresInSeconds: 600, resendAfterSeconds: 60 }`。未注册与已注册邮箱的响应**字节级一致**。`429 RATE_LIMITED`「请稍后再试」（60 秒冷却 / 邮箱每小时 10 次 / IP 每小时 30 次，`details.retryAfterSeconds`）；`503 EMAIL_SEND_FAILED`「验证码发送失败，请稍后重试」（发信失败不触发冷却，可立刻重试）。
-  - `POST /api/auth/verify { email, code }` → `200 { user, organization, space, tips }` + 会话 Cookie；未注册邮箱自动建账号 + 个人组织 + 默认空间。`400 OTP_INCORRECT`（`details.attemptsRemaining`）/ `OTP_LOCKED`（连错 5 次）/ `OTP_EXPIRED`。
+  - `POST /api/auth/verify { email, code }` → `200 { user, organization, space, tips, removedFromOrganizationName }` + 会话 Cookie。未注册邮箱自动建账号；邮箱被组织预添加时直接进添加它的组织（不建个人组织），全新且未被预添加才建个人组织 + 默认空间；落点是上次使用的空间。一个组织都不剩时 `organization` / `space` 为 `null`；上次所在组织已把本人移除时 `removedFromOrganizationName` 给组织名（只提示一次）。`400 OTP_INCORRECT`（`details.attemptsRemaining`）/ `OTP_LOCKED`（连错 5 次）/ `OTP_EXPIRED`。
   - `GET /api/auth/me` → 当前会话 `{ user, organization, space, tips:{ renameHintSeen } }`；`POST /api/auth/logout` → `204` 并吊销会话；`PUT /api/auth/me/tips/rename-hint` → `204`，把首次进入提示记为已看过（幂等）。
+  - `PUT /api/auth/me/space { spaceId }` → `200` 切换当前会话所在空间（返回与 `/me` 同形状）。空间必须是本人是成员的组织下的：否则 `403 NOT_A_MEMBER`「你已不在「{组织名}」」（`details.organizationName`）；空间不存在 `404`。
 - 组织与空间（`/api/organizations/*`、`/api/spaces/*`，id 一律对外 id）：
-  - `GET /api/organizations/current` → `{ organization:{ id, name }, role, spaces:[{ id, name, isDefault, isCurrent }] }`；`GET /api/organizations/current/members` → `{ members:[{ id, user:{ id, email }, role, joinedAt }] }`。
+  - `GET /api/organizations` → `{ organizations:[{ id, name, role, spaces:[{ id, name, isDefault, isCurrent }] }] }`：我加入的全部组织，按加入时间升序（切换器分组菜单）。
+  - `POST /api/organizations` → `201` 会话信息：仅无组织会话可用（被移除后一个组织都不剩），建个人组织 + 默认空间 + 管理员成员关系并绑定当前会话；已有组织 → `409 ALREADY_IN_ORGANIZATION`「你已在一个组织里」。
+  - `GET /api/organizations/current` → `{ organization:{ id, name }, role, spaces:[{ id, name, isDefault, isCurrent }] }`。
+  - 成员（仅组织管理员，`403 FORBIDDEN`「需要组织管理员」；行 id 是正式成员 `mem_` 或待加入记录 `pdm_`）：
+    - `GET /api/organizations/current/members` → `{ members:[{ id, status:"pending"|"active", email, userId|null, role, createdAt, joinedAt|null }] }`，待加入在前（添加时间倒序），已加入按加入时间倒序。
+    - `POST /api/organizations/current/members { email }` → `201 { member }`：未注册邮箱也允许（待加入，对方登录后转成正式成员）；邮箱去空白转小写；已在本组织（正式成员或待加入）→ `409 ALREADY_MEMBER`「这个邮箱已是组织成员」（只按本组织判断）；格式错 `400`。
+    - `PATCH /api/organizations/current/members/:id { role }` → `200 { member }`：唯一管理员降为成员 → `409 LAST_ADMIN`「组织至少保留一个管理员」；待加入行改的是转正时的角色。
+    - `DELETE /api/organizations/current/members/:id` → `204`：同一事务删掉对方在本组织的全部会话（别的组织不动，空间内数据保留）；删自己 → `409 CANNOT_REMOVE_SELF`「不能移除自己。」；行不在当前组织 `404`。
   - `PATCH /api/organizations/current { name }` / `PATCH /api/spaces/:spaceId { name }` → `200 { id, name }`。名称去首尾空白后 1–64 字符，允许重名；`400` 空名或超长、`403` 不是组织管理员、`404` 空间不在当前组织。
   - `POST /api/spaces { name }` → 恒 `409 SPACE_LIMIT_REACHED`「0.0.1 每个组织只能有一个空间」（接口只为给出口径一致的拒绝）。
 - 错误体统一为 `{ error:{ code, message, requestId, details } }`，`code` 取 `VALIDATION_ERROR | UNAUTHORIZED | FORBIDDEN | NOT_FOUND | METHOD_NOT_ALLOWED | CONFLICT | RATE_LIMITED | SERVICE_UNAVAILABLE | INTERNAL_ERROR` 及各接口自定义码；`message` 为中文用户可读文案，不含堆栈与内部信息。
@@ -114,9 +122,9 @@ macOS 安装 Node 22（不改默认 node）：`brew install node@22` 后在当�
 
 - **分层**：controller → service → DbService（pg Pool + drizzle）。controller 不直接查库；边界用 Zod（环境变量、前端响应解析）与 class-validator（DTO，`ValidationPipe` 白名单模式）。
 - **认证**：邮箱验证码一个入口完成注册与登录。验证码 6 位、10 分钟有效、60 秒冷却、连错 5 次作废；只存 `HMAC-SHA256(AUTH_SECRET, email:code)`，任何日志与响应不含明文。同邮箱的发码 / 验证在事务内持有 `pg_advisory_xact_lock`，并发请求不会各发一封。
-- **会话**：`sessions` 表 + HttpOnly Cookie `aguila_session`（SameSite=Lax、生产 Secure、7 天）；库里只存 token 的 SHA-256；`AuthMiddleware` 解析会话写入 `req.auth` 与请求上下文，全局 `AuthGuard` 对非 `@Public()` 路由要求会话。任意接口 401 → 前端回登录页并提示登录状态已失效。
+- **会话**：`sessions` 表 + HttpOnly Cookie `aguila_session`（SameSite=Lax、生产 Secure、7 天）；库里只存 token 的 SHA-256；`AuthMiddleware` 解析会话写入 `req.auth` 与请求上下文，全局 `AuthGuard` 对非 `@Public()` 路由要求会话。会话可以没有组织（登录了但一个组织都不剩，`organization_id / space_id` 为空）：这种会话只能进标了 `@AllowWithoutOrganization()` 的路由（`/auth/me`、`/auth/logout`、`/auth/me/space`、`POST /organizations`），其余 `403 NO_ORGANIZATION`「你已不在任何组织」；`@CurrentUser()` 默认把上下文收窄成有组织的（`OrgAuthContext`）。任意接口 401 → 前端回登录页并提示登录状态已失效。
 - **对外 id**（`docs/adr/0001-public-ids.md`）：实体表主键 `bigint identity` 只在库内使用；`public_id`（实体前缀 + 16 位 base62）是唯一出口。响应里的 `id` 一律是对外 id，入参里的实体 id 由 controller 校验格式、repository 解析成主键。新表、新接口不例外。
-- **多租户**：请求上下文由会话派生 `{ userId, organizationId, spaceId }`（`@CurrentSpaceId()` 读空间主键）；0.0.1 每组织一个默认空间（`spaces` 部分唯一索引）。业务表落地时强制带 `space_id` 并在 repository 层统一过滤。`org` 模块的组织 / 空间 / 成员查询全部带 `organization_id`，空间按 `public_id + organization_id` 解析；改名要求 `organization_members.role = admin`（`@CurrentUser()` 取会话上下文）。
+- **多租户**：请求上下文由会话派生 `{ userId, organizationId, spaceId }`（`@CurrentSpaceId()` 读空间主键）；0.0.1 每组织一个默认空间（`spaces` 部分唯一索引）。业务表落地时强制带 `space_id` 并在 repository 层统一过滤。`org` 模块的组织 / 空间 / 成员查询全部带 `organization_id`，空间按 `public_id + organization_id` 解析；改名与成员管理要求 `organization_members.role = admin`（`@CurrentUser()` 取会话上下文）。登录落点记在 `users.last_space_id`；待加入记录在 `organization_pending_members`，登录时按邮箱转成 `organization_members`。
 - **迁移**：纯 SQL、forward-only，文件进仓库；每个文件头部注释写明回滚 SQL。
 - **文件存储**：只从 `FILE_STORAGE_DIR` 取根目录；上传 / 下载 / 路径归一化与防穿越 / workspace 鉴权 / 50MB 上传随 AGI-12 落地；文件二进制不入库。开发用邮件出站也在这棵目录下（`mail-outbox/`）。
 - **日志**：`LoggerModule`（nestjs-pino）；健康检查不记访问日志；pino-http 默认不记录请求体。
@@ -125,7 +133,7 @@ macOS 安装 Node 22（不改默认 node）：`brew install node@22` 后在当�
 
 ## 当前不包含
 
-业务对象（客户 / 联系人 / 任务 / 商机 / 合同 / 回款）、视图、workflow、角色模板、对话助理与审批、pg-boss 队列、SSE、文件上传下载、多语言、新建 / 删除空间、成员管理。这些按 `.xwing-task` 需求批次逐条落地；队列与 LLM harness（pi SDK）将在对应需求引入，基线已定（pg-boss、方案 B）。
+业务对象（客户 / 联系人 / 任务 / 商机 / 合同 / 回款）、视图、workflow、角色模板、对话助理与审批、pg-boss 队列、SSE、文件上传下载、多语言、新建 / 删除空间、删除组织、姓名 / 显示名、邀请邮件与邀请链接。这些按 `.xwing-task` 需求批次逐条落地；队列与 LLM harness（pi SDK）将在对应需求引入，基线已定（pg-boss、方案 B）。
 
 ## 常见问题
 

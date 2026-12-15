@@ -1,8 +1,10 @@
 import { ApiProperty } from "@nestjs/swagger";
 import { Transform } from "class-transformer";
 import { IsEmail, Matches } from "class-validator";
+import { publicIdPattern, type PublicId } from "../db/public-id.js";
 
-class EmailDto {
+/** 邮箱入参：去首尾空白并转小写（登录与添加成员共用同一条规则）。 */
+export class EmailDto {
   @ApiProperty({ description: "邮箱（服务端去空白并转小写）", example: "li.wei@example.com" })
   @Transform(({ value }) => (typeof value === "string" ? value.trim().toLowerCase() : value))
   @IsEmail()
@@ -41,14 +43,31 @@ export class SessionInfoDto {
   @ApiProperty({ type: UserDto })
   user!: UserDto;
 
-  @ApiProperty({ type: NamedDto })
-  organization!: NamedDto;
+  /** AGI-3 Q2=A：登录了但一个组织都不剩时为 null */
+  @ApiProperty({ type: NamedDto, nullable: true, description: "当前组织；无组织会话为 null" })
+  organization!: NamedDto | null;
 
-  @ApiProperty({ type: NamedDto })
-  space!: NamedDto;
+  @ApiProperty({ type: NamedDto, nullable: true, description: "当前空间；无组织会话为 null" })
+  space!: NamedDto | null;
 
   @ApiProperty({ type: TipsDto })
   tips!: TipsDto;
+}
+
+/** POST /api/auth/verify 的响应：会话信息 + 被移出组织的提示（AGI-3 Q3=A）。 */
+export class VerifyResponseDto extends SessionInfoDto {
+  @ApiProperty({
+    nullable: true,
+    example: "林晓的组织",
+    description: "上次所在的组织已把本人移除时给组织名，前端提示一次「你已不在「X」」；否则 null",
+  })
+  removedFromOrganizationName!: string | null;
+}
+
+export class SwitchSpaceDto {
+  @ApiProperty({ description: "要进入的空间的对外 id", example: "spc_7fK3qQ9mZx2PwR5t" })
+  @Matches(new RegExp(publicIdPattern("spc")), { message: "spaceId 必须是空间的对外 id" })
+  spaceId!: PublicId<"spc">;
 }
 
 export class SendCodeResponseDto {

@@ -5,7 +5,7 @@ import { randomInt } from "node:crypto";
  * 形态：实体前缀 + "_" + 16 位 base62（crypto.randomInt 逐位生成，约 95 bit 随机；碰撞由 public_id 唯一索引兜底）。
  * 会话 token、验证码、内部日志这类不被前端引用的记录不需要对外 id。
  */
-export const PUBLIC_ID_KINDS = ["usr", "org", "spc", "mem"] as const;
+export const PUBLIC_ID_KINDS = ["usr", "org", "spc", "mem", "pdm"] as const;
 export type PublicIdKind = (typeof PUBLIC_ID_KINDS)[number];
 
 export type PublicId<K extends PublicIdKind = PublicIdKind> = `${K}_${string}`;
@@ -23,6 +23,9 @@ const KINDS_PATTERN = PUBLIC_ID_KINDS.join("|");
 export const PUBLIC_ID_PATTERN = `^(?:${KINDS_PATTERN})_${BODY_PATTERN}$`;
 /** 入参校验用：指定实体的对外 id（防止把用户 id 传到空间参数里）。 */
 export const publicIdPattern = (kind: PublicIdKind): string => `^${kind}_${BODY_PATTERN}$`;
+/** 入参校验用：几种实体里任意一种的对外 id（如成员列表的行 id 可能是正式成员 mem_ 或待加入记录 pdm_）。 */
+export const publicIdPatternAny = (...kinds: PublicIdKind[]): string =>
+  `^(?:${kinds.join("|")})_${BODY_PATTERN}$`;
 
 export function newPublicId<K extends PublicIdKind>(kind: K): PublicId<K> {
   let body = "";

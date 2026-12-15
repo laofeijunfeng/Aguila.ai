@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { ChevronsUpDown, Settings } from "lucide-react";
+import { Check, ChevronsUpDown, Settings } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,62 +17,50 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useSession } from "@/features/auth/useSession";
+import { useSpaceSession } from "@/features/auth/useSession";
 import { markRenameHintSeen } from "@/features/organizations/api";
 import { initialOf } from "@/lib/initial";
-import type { OrganizationOverview } from "@/features/organizations/schema";
 import { useOrganization } from "@/features/organizations/useOrganization";
 import { RenameTip } from "./RenameTip";
 
 export const ORGANIZATION_SETTINGS_PATH = "/settings/organization";
 
 /**
- * 侧栏顶部的空间切换器：触发器两行（组织名小字 + 空间名）+ ChevronsUpDown；
- * 菜单：组织名标签 → 空间列表（当前项带勾）→ 分隔线 →「组织设置」；没有「新建空间」（Q17=A）。
- * 首次进入首页且未看过提示时，在触发器右侧打开一次性提示。
+ * 侧栏顶部的空间切换器：触发器两行（组织名小字 + 空间名）+ ChevronsUpDown。
+ * 菜单按组织分组（AGI-3 Q5=A）：每个组织一行小标题 + 它的空间（当前项带勾）→ 分隔线 →「组织设置」，
+ * 后者只在当前组织里是管理员时出现；没有「新建空间」（Q17=A）。
+ * 空间项走 /spaces/:spaceId 这条切换路径（与直达网址共用）。
+ * 首次进入首页且未看过提示时，在触发器右侧打开一次性提示——只对组织管理员。
  */
 export function SpaceSwitcher() {
-  const session = useSession();
-  const organization = useOrganization();
+  const me = useSpaceSession();
+  const { state, organizations } = useOrganization();
   const { isMobile } = useSidebar();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const info = session.state.status === "authenticated" ? session.state.info : null;
+  const isAdmin = state.status === "ready" && state.data.role === "admin";
 
-  // 菜单里的空间列表来自概览；加载中给 Skeleton，失败时退回会话里那一个空间，不让菜单报空
-  const fallbackSpaces: OrganizationOverview["spaces"] = info
-    ? [{ id: info.space.id, name: info.space.name, isDefault: true, isCurrent: true }]
-    : [];
-  const spaces =
-    organization.state.status === "ready"
-      ? organization.state.data.spaces
-      : organization.state.status === "error"
-        ? fallbackSpaces
-        : [];
-  const organizationName =
-    organization.state.status === "ready"
-      ? organization.state.data.organization.name
-      : (info?.organization.name ?? "");
-  const spaceName = info?.space.name ?? "";
-  const currentSpaceId = spaces.find((space) => space.isCurrent)?.id ?? "";
+  // 当前空间以会话为准：分组来自组织列表（列表没回来或失败时已退回会话里的当前组织）
+  const currentSpaceId = me?.space.id ?? "";
+  const organizationName = me?.organization.name ?? "";
+  const spaceName = me?.space.name ?? "";
 
-  // 一次性提示：还没关过、桌面、在首页、且服务端说没看过时打开；任何方式关闭都记为已看过
+  // 一次性提示：还没关过、桌面、在首页、组织管理员、且服务端说没看过时打开；任何方式关闭都记为已看过
   const [tipOpen, setTipOpen] = useState(true);
   const markedSeen = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const tipVisible =
-    tipOpen && !isMobile && pathname === "/" && info?.tips.renameHintSeen === false;
+    tipOpen && isAdmin && !isMobile && pathname === "/" && me?.tips.renameHintSeen === false;
   const dismissTip = useCallback(() => {
     setTipOpen(false);
     // 记到服务端（Q1=A）；失败不重试也不卡人，下次登录会再出现（AD8）
-    if (!markedSeen.current && info?.tips.renameHintSeen === false) {
+    if (!markedSeen.current && me?.tips.renameHintSeen === false) {
       markedSeen.current = true;
       void markRenameHintSeen().catch(() => undefined);
     }
-  }, [info]);
+  }, [me]);
 
-  if (!info) return null;
+  if (!me) return null;
 
   return (
     <SidebarMenu>
@@ -127,41 +115,55 @@ export function SpaceSwitcher() {
             align="start"
             side={isMobile ? "bottom" : "right"}
             sideOffset={4}
-            className="w-(--radix-dropdown-menu-trigger-width) min-w-64"
+            className="w-64"
           >
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-              {organizationName}
-            </DropdownMenuLabel>
-            {organization.state.status === "loading" && (
-              <div className="flex h-9 items-center gap-2 px-2" aria-hidden="true">
-                <Skeleton className="size-6 rounded-md" />
-                <Skeleton className="h-3.5 w-30" />
-              </div>
-            )}
-            {organization.state.status !== "loading" && (
-              <DropdownMenuRadioGroup value={currentSpaceId}>
-                {spaces.map((space) => (
-                  <DropdownMenuRadioItem
-                    key={space.id}
-                    value={space.id}
-                    className="pl-2 pr-8 [&>span:first-child]:left-auto [&>span:first-child]:right-2"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border text-xs"
+            {organizations.map((group) => (
+              <Fragment key={group.id}>
+                <DropdownMenuLabel
+                  data-testid="switcher-org-label"
+                  className="pt-2 pb-1 text-xs font-normal text-muted-foreground"
+                >
+                  {group.name}
+                </DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={currentSpaceId}>
+                  {group.spaces.map((space) => (
+                    <DropdownMenuRadioItem
+                      key={space.id}
+                      value={space.id}
+                      // 自带的圆点指示器藏掉，勾画在右侧（design-system「应用壳与导航」）
+                      className="gap-2 pr-8 pl-2 [&>span:first-child]:hidden"
+                      onSelect={() => {
+                        // 当前空间：只关菜单；其他空间走切换路径
+                        if (space.id !== currentSpaceId) navigate(`/spaces/${space.id}`);
+                      }}
                     >
-                      {initialOf(space.name)}
-                    </span>
-                    <span className="truncate">{space.name}</span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
+                      <span
+                        aria-hidden="true"
+                        className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border text-xs"
+                      >
+                        {initialOf(space.name)}
+                      </span>
+                      <span className="flex-1 truncate">{space.name}</span>
+                      {space.id === currentSpaceId && (
+                        <Check
+                          className="absolute right-2 size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </Fragment>
+            ))}
+            {isAdmin && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => navigate(ORGANIZATION_SETTINGS_PATH)}>
+                  <Settings aria-hidden="true" />
+                  组织设置
+                </DropdownMenuItem>
+              </>
             )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => navigate(ORGANIZATION_SETTINGS_PATH)}>
-              <Settings aria-hidden="true" />
-              组织设置
-            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>

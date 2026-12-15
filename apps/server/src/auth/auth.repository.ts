@@ -1,10 +1,11 @@
-import { and, count, eq, gt, lt, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import type { AppExecutor } from "../db/db.service.js";
-import { newPublicId, type Pk } from "../db/public-id.js";
+import { newPublicId, type Pk, type PublicId } from "../db/public-id.js";
 import {
   authSendEvents,
   emailVerificationCodes,
   organizationMembers,
+  organizationPendingMembers,
   organizations,
   sessions,
   spaces,
@@ -15,11 +16,12 @@ import {
   type SpaceRow,
   type UserRow,
 } from "../db/schema/index.js";
+import type { OrgRole } from "./auth.types.js";
 
 export interface Membership {
   organization: OrganizationRow;
   space: SpaceRow;
-  role: "admin" | "member";
+  role: OrgRole;
 }
 
 export interface SendStats {
@@ -55,7 +57,8 @@ export class AuthRepository {
     return requireOne(rows, "users");
   }
 
-  findMembership(db: AppExecutor, userId: Pk): Promise<Membership | undefined> {
+  /** 某用户的全部成员关系（含默认空间），按加入时间升序；登录落点、切换器分组、「我加入的组织」都用它。 */
+  listMemberships(db: AppExecutor, userId: Pk): Promise<Membership[]> {
     return db
       .select({
         organization: organizations,
@@ -69,8 +72,99 @@ export class AuthRepository {
         and(eq(spaces.organizationId, organizations.id), eq(spaces.isDefault, true)),
       )
       .where(eq(organizationMembers.userId, userId))
+      .orderBy(asc(organizationMembers.createdAt), asc(organizationMembers.id));
+  }
+
+  /**
+   * AGI-3 Q1=A：把该邮箱的待加入记录按添加时间先后转成正式成员，返回转入的组织主键。
+   * 调用方负责事务；同一组织已是成员时跳过（organization_members 的唯一索引兜底），记录照样删掉。
+   */
+  async acceptPendingMembers(db: AppExecutor, ids: { userId: Pk; email: string }): Promise<Pk[]> {
+    const pending = await db
+      .select()
+      .from(organizationPendingMembers)
+      .where(eq(organizationPendingMembers.email, ids.email))
+      .orderBy(asc(organizationPendingMembers.createdAt), asc(organizationPendingMembers.id))
+      .for("update");
+    if (pending.length === 0) {
+      return [];
+    }
+    await db
+      .insert(organizationMembers)
+      .values(
+        pending.map((row) => ({
+          publicId: newPublicId("mem"),
+          organizationId: row.organizationId,
+          userId: ids.userId,
+          role: row.role,
+        })),
+      )
+      .onConflictDoNothing({
+        target: [organizationMembers.organizationId, organizationMembers.userId],
+      });
+    await db.delete(organizationPendingMembers).where(
+      inArray(
+        organizationPendingMembers.id,
+        pending.map((row) => row.id),
+      ),
+    );
+    return pending.map((row) => row.organizationId);
+  }
+
+  findOrganization(db: AppExecutor, organizationId: Pk): Promise<OrganizationRow | undefined> {
+    return db
+      .select()
+      .from(organizations)
+      .where(eq(organizations.id, organizationId))
       .limit(1)
       .then((rows) => rows[0]);
+  }
+
+  /** 按对外 id 找空间，不限组织（切换空间先找到再校验成员关系）。 */
+  findSpaceByPublicId(db: AppExecutor, publicId: PublicId<"spc">): Promise<SpaceRow | undefined> {
+    return db
+      .select()
+      .from(spaces)
+      .where(eq(spaces.publicId, publicId))
+      .limit(1)
+      .then((rows) => rows[0]);
+  }
+
+  /** 上次使用的空间及其组织（AGI-3 Q3=A：判断「你已不在「X」」时取组织名）。 */
+  findSpaceWithOrganization(
+    db: AppExecutor,
+    spaceId: Pk,
+  ): Promise<{ space: SpaceRow; organization: OrganizationRow } | undefined> {
+    return db
+      .select({ space: spaces, organization: organizations })
+      .from(spaces)
+      .innerJoin(organizations, eq(spaces.organizationId, organizations.id))
+      .where(eq(spaces.id, spaceId))
+      .limit(1)
+      .then((rows) => rows[0]);
+  }
+
+  /** 某人在某组织的角色；不是成员返回 undefined。 */
+  async findRole(
+    db: AppExecutor,
+    ids: { organizationId: Pk; userId: Pk },
+  ): Promise<OrgRole | undefined> {
+    const rows = await db
+      .select({ role: organizationMembers.role })
+      .from(organizationMembers)
+      .where(
+        and(
+          eq(organizationMembers.organizationId, ids.organizationId),
+          eq(organizationMembers.userId, ids.userId),
+        ),
+      )
+      .limit(1);
+    return rows[0]?.role;
+  }
+
+  /** AGI-3 Q3=A：记下上次使用的空间；传 null 表示清掉。 */
+  async updateLastSpace(db: AppExecutor, userId: Pk, spaceId: Pk | null): Promise<void> {
+    await db.update(users).set({ lastSpaceId: spaceId }).where(eq(users.id, userId));
   }
 
   /** Q15=A：首次登录自动建「个人组织 + 默认空间」，本人为组织管理员。调用方负责事务。 */
@@ -113,24 +207,41 @@ export class AuthRepository {
     await db.update(users).set({ renameHintSeen: true }).where(eq(users.id, userId));
   }
 
+  /** AGI-3 Q2=A：organizationId / spaceId 可以为 null（登录了但一个组织都不剩）。 */
   async insertSession(
     db: AppExecutor,
-    input: { tokenHash: string; userId: Pk; organizationId: Pk; spaceId: Pk; expiresAt: Date },
+    input: {
+      tokenHash: string;
+      userId: Pk;
+      organizationId: Pk | null;
+      spaceId: Pk | null;
+      expiresAt: Date;
+    },
   ): Promise<SessionRow> {
     const rows = await db.insert(sessions).values(input).returning();
     return requireOne(rows, "sessions");
   }
 
+  /** 组织 / 空间用 left join：无组织会话的两列为 null。 */
   findSessionByTokenHash(db: AppExecutor, tokenHash: string, now: Date) {
     return db
       .select({ session: sessions, user: users, organization: organizations, space: spaces })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
-      .innerJoin(organizations, eq(sessions.organizationId, organizations.id))
-      .innerJoin(spaces, eq(sessions.spaceId, spaces.id))
+      .leftJoin(organizations, eq(sessions.organizationId, organizations.id))
+      .leftJoin(spaces, eq(sessions.spaceId, spaces.id))
       .where(and(eq(sessions.tokenHash, tokenHash), gt(sessions.expiresAt, now)))
       .limit(1)
       .then((rows) => rows[0]);
+  }
+
+  /** AGI-3：把一张会话挪到另一个空间（切换空间、创建组织后绑定）。调用方负责事务与成员校验。 */
+  async updateSessionTarget(
+    db: AppExecutor,
+    sessionId: Pk,
+    ids: { organizationId: Pk; spaceId: Pk },
+  ): Promise<void> {
+    await db.update(sessions).set(ids).where(eq(sessions.id, sessionId));
   }
 
   async deleteSessionByTokenHash(db: AppExecutor, tokenHash: string): Promise<void> {

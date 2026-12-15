@@ -12,6 +12,7 @@ import { SessionService } from "./session.service.js";
   imports: [DbModule, MailerModule],
   controllers: [AuthController],
   providers: [AuthService, AuthRepository, SessionService, AuthMiddleware, AuthGuard],
-  exports: [AuthMiddleware],
+  // AGI-3：组织模块的成员管理复用成员关系查询、个人组织创建与会话改绑
+  exports: [AuthMiddleware, AuthRepository, SessionService],
 })
 export class AuthModule {}

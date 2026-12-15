@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { Toaster } from "@/components/ui/sonner";
 import { describe, expect, it, vi } from "vitest";
-import { ERROR_401, SESSION_INFO, jsonResponse, mockRoutes } from "@/test/http";
+import { ERROR_401, jsonResponse, mockRoutes, SESSION_INFO, VERIFY_RESULT } from "@/test/http";
 import { LoginPage } from "./LoginPage";
 import { SessionProvider } from "./SessionContext";
 
@@ -156,7 +156,7 @@ describe("LoginPage 第 2 步", () => {
         return meCalls === 1 ? jsonResponse(401, ERROR_401) : jsonResponse(200, SESSION_INFO);
       },
       "/api/auth/codes": () => jsonResponse(200, SENT),
-      "/api/auth/verify": () => jsonResponse(200, SESSION_INFO),
+      "/api/auth/verify": () => jsonResponse(200, VERIFY_RESULT),
     });
     vi.stubGlobal("fetch", fetchMock);
     renderLogin();
@@ -176,13 +176,41 @@ describe("LoginPage 第 2 步", () => {
     );
   });
 
+  it("上次所在的组织已不在（removedFromOrganizationName）：跳转前 Toast「你已不在「X」」一次", async () => {
+    vi.stubGlobal(
+      "fetch",
+      mockRoutes({
+        "/api/auth/me": () => jsonResponse(401, ERROR_401),
+        "/api/auth/codes": () => jsonResponse(200, SENT),
+        "/api/auth/verify": () =>
+          jsonResponse(200, { ...VERIFY_RESULT, removedFromOrganizationName: "林晓的组织" }),
+      }),
+    );
+    renderLogin();
+    await screen.findByRole("heading", { level: 1, name: "登录或注册" });
+    fireEvent.change(screen.getByLabelText("邮箱"), { target: { value: EMAIL } });
+    fireEvent.click(screen.getByRole("button", { name: "发送验证码" }));
+    await screen.findByRole("heading", { level: 1, name: "输入验证码" });
+    await typeCode("482913");
+    expect(await screen.findByText("你已不在「林晓的组织」")).toBeInTheDocument();
+    expect(screen.getByText("如需重新加入，请联系该组织的管理员。")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/"));
+  });
+
+  it("没有被移除的组织（removedFromOrganizationName 为 null）：不出现「你已不在」提示", async () => {
+    await reachCodeStep({ "/api/auth/verify": () => jsonResponse(200, VERIFY_RESULT) });
+    await typeCode("482913");
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/"));
+    expect(screen.queryByText(/你已不在/)).not.toBeInTheDocument();
+  });
+
   it("错误验证码：Toast「验证码不正确」、6 格清空、标红并回到第 1 格，可重试", async () => {
     let calls = 0;
     await reachCodeStep({
       "/api/auth/verify": () =>
         calls++ === 0
           ? error(400, "OTP_INCORRECT", "验证码不正确", { attemptsRemaining: 4 })
-          : jsonResponse(200, SESSION_INFO),
+          : jsonResponse(200, VERIFY_RESULT),
     });
     await typeCode("000000");
     expect(await screen.findByText("验证码不正确")).toBeInTheDocument();

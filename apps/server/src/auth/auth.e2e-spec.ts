@@ -357,7 +357,10 @@ describe("邮箱验证码登录（e2e，真库）", () => {
         .get("/api/auth/me")
         .set("Cookie", cookie)
         .expect(200);
-      expect(me.body).toEqual(res.body);
+      // 登录响应比 /me 多一个一次性字段（AGI-3：「你已不在「X」」只在登录时给）；其余逐字段相同
+      const { removedFromOrganizationName, ...sessionInfo } = res.body;
+      expect(removedFromOrganizationName).toBeNull();
+      expect(me.body).toEqual(sessionInfo);
       await request(app.getHttpServer())
         .get("/api/auth/me")
         .set("Cookie", `${SESSION_COOKIE}=forged`)

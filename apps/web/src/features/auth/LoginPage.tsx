@@ -11,9 +11,9 @@ import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Spinner } from "@/components/ui/spinner";
 import { ApiError, api } from "@/lib/api";
-import { toastError } from "@/lib/toast";
+import { toastError, toastInfo } from "@/lib/toast";
 import { useDocumentTitle } from "@/lib/document-title";
-import { sendCodeResponseSchema, sessionInfoSchema } from "./schema";
+import { sendCodeResponseSchema, verifyResultSchema } from "./schema";
 import { useSession } from "./useSession";
 
 type Step = "email" | "code" | "success";
@@ -165,10 +165,17 @@ export function LoginPage() {
     setVerifying(true);
     setOtpInvalid(false);
     try {
-      await api("/api/auth/verify", sessionInfoSchema, {
+      const { value: result } = await api("/api/auth/verify", verifyResultSchema, {
         method: "POST",
         body: { email, code: value },
       });
+      // 上次所在的组织已经不在了：进入之前提示一次
+      if (result.removedFromOrganizationName) {
+        toastInfo(
+          `你已不在「${result.removedFromOrganizationName}」`,
+          "如需重新加入，请联系该组织的管理员。",
+        );
+      }
       setStep("success");
       await session.refresh();
       navigate("/", { replace: true });

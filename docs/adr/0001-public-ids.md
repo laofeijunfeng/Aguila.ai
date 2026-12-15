@@ -15,9 +15,9 @@
 所有涉及前后端交互的数据，只要涉及 id，一律走对外 id：
 
 - 实体表主键 `id bigint GENERATED ALWAYS AS IDENTITY`，只在库内与 service 层使用。
-- 每张实体表另有 `public_id text unique not null`：实体前缀 + `_` + 16 位 base62（`usr_7fK3qQ9mZx2PwR5t`；前缀：用户 `usr`、组织 `org`、空间 `spc`、成员 `mem`），由应用层用 `crypto.randomInt` 逐位生成，碰撞由唯一索引兜底。前缀让 id 自带类型，把用户 id 传到空间参数里一眼可辨。
+- 每张实体表另有 `public_id text unique not null`：实体前缀 + `_` + 16 位 base62（`usr_7fK3qQ9mZx2PwR5t`；前缀：用户 `usr`、组织 `org`、空间 `spc`、成员 `mem`、待加入记录 `pdm`），由应用层用 `crypto.randomInt` 逐位生成，碰撞由唯一索引兜底。前缀让 id 自带类型，把用户 id 传到空间参数里一眼可辨。
 - 接口响应、SSE、导出文件、URL 里的 `id` 一律是对外 id；主键不出现在任何响应、日志、URL。
-- 入参（路径、查询、请求体）里的实体 id 一律是对外 id：controller 校验格式（`publicIdPattern(kind)`）→ repository 解析成主键 → service 只传主键。
+- 入参（路径、查询、请求体）里的实体 id 一律是对外 id：controller 校验格式（`publicIdPattern(kind)`；同一路径接受几种实体时用 `publicIdPatternAny(...kinds)`，service 按前缀分流）→ repository 解析成主键 → service 只传主键。
 - 类型上用 `PublicId<"usr">`（模板字面量）与 `Pk`（branded number）两个类型，编译期就不能混用。
 - 不被前端引用的记录（会话 token、验证码、内部日志）不需要对外 id。
 

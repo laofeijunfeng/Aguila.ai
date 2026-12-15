@@ -3,8 +3,9 @@ import { Navigate, Outlet } from "react-router";
 import { z } from "zod";
 import { Spinner } from "@/components/ui/spinner";
 import { api, SESSION_EXPIRED_EVENT, SESSION_PATH } from "@/lib/api";
+import { NoOrganizationPage } from "@/features/organizations/NoOrganizationPage";
 import { sessionInfoSchema } from "./schema";
-import { SessionContext, type SessionState } from "./session-context";
+import { hasSpace, SessionContext, type SessionState } from "./session-context";
 import { useSession } from "./useSession";
 
 /** 读当前会话；任何失败都按未登录处理（接口本身的 401 只代表「没登录」）。 */
@@ -59,7 +60,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
-/** 受保护路由：有会话才渲染子路由；没有就回登录页，加载中给状态提示。 */
+/**
+ * 受保护路由：有组织、有空间的会话才渲染子路由（应用壳）；没有会话就回登录页，加载中给状态提示；
+ * 登录了但一个组织都不剩时整页说明 + 创建组织，不进应用壳。
+ */
 export function RequireSession() {
   const { state } = useSession();
   if (state.status === "loading") {
@@ -76,6 +80,9 @@ export function RequireSession() {
   }
   if (state.status === "anonymous") {
     return <Navigate to="/login" replace />;
+  }
+  if (!hasSpace(state.info)) {
+    return <NoOrganizationPage />;
   }
   return <Outlet />;
 }

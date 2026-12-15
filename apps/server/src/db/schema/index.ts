@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { Pk, PublicId } from "../public-id.js";
 
-// Drizzle schema。0001_auth：账号 / 组织 / 空间 / 验证码 / 会话（AGI-1，Q1–Q8 全 A）；0002_rename_hint：一次性提示已看过（AGI-2，Q1=A）。
+// Drizzle schema。0001_auth：账号 / 组织 / 空间 / 验证码 / 会话（AGI-1，Q1–Q8 全 A）；0002_rename_hint：一次性提示已看过（AGI-2，Q1=A）；0003_members：待加入记录、无组织会话、上次使用的空间（AGI-3，Q1=A Q2=A Q3=A）。
 // 约定：实体表主键 bigint identity 只在库内用；public_id 是唯一出口（docs/adr/0001-public-ids.md）。
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
@@ -27,6 +27,10 @@ export const users = pgTable("users", {
   createdAt: createdAt(),
   /** AGI-2 Q1=A：「组织名和空间名都可以修改」提示是否已看过；服务端记录，换设备不再出现。 */
   renameHintSeen: boolean("rename_hint_seen").notNull().default(false),
+  /** AGI-3 Q3=A：上次使用的空间；登录落点与「你已不在「X」」提示都靠它。空间删除时置空。 */
+  lastSpaceId: bigint("last_space_id", { mode: "number" })
+    .$type<Pk>()
+    .references(() => spaces.id, { onDelete: "set null" }),
 });
 
 export const organizations = pgTable("organizations", {
@@ -57,6 +61,33 @@ export const organizationMembers = pgTable(
       table.organizationId,
       table.userId,
     ),
+  ],
+);
+
+/**
+ * AGI-3 Q1=A：待加入记录——邮箱已定、人还没来。对方用该邮箱登录时转成 organization_members 并删除本行。
+ * 「已是成员」按本组织的正式成员 + 待加入记录一起判断；同一邮箱在别的组织不影响添加。
+ */
+export const organizationPendingMembers = pgTable(
+  "organization_pending_members",
+  {
+    id: pk(),
+    publicId: text("public_id").$type<PublicId<"pdm">>().notNull().unique(),
+    organizationId: bigint("organization_id", { mode: "number" })
+      .$type<Pk>()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    role: text("role", { enum: ["admin", "member"] }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("organization_pending_members_organization_email_key").on(
+      table.organizationId,
+      table.email,
+    ),
+    // 登录时按邮箱找待加入记录
+    index("organization_pending_members_email_idx").on(table.email),
   ],
 );
 
@@ -112,13 +143,12 @@ export const sessions = pgTable(
       .$type<Pk>()
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    /** AGI-3 Q2=A：可空（drizzle 列默认可空）——登录了但一个组织都不剩的会话；组织路由由 AuthGuard 拒绝。 */
     organizationId: bigint("organization_id", { mode: "number" })
       .$type<Pk>()
-      .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     spaceId: bigint("space_id", { mode: "number" })
       .$type<Pk>()
-      .notNull()
       .references(() => spaces.id, { onDelete: "cascade" }),
     createdAt: createdAt(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -131,4 +161,5 @@ export type OrganizationRow = typeof organizations.$inferSelect;
 export type OrganizationMemberRow = typeof organizationMembers.$inferSelect;
 export type SpaceRow = typeof spaces.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
+export type OrganizationPendingMemberRow = typeof organizationPendingMembers.$inferSelect;
 export type EmailVerificationCodeRow = typeof emailVerificationCodes.$inferSelect;

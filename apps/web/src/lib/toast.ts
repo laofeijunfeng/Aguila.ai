@@ -10,3 +10,7 @@ export function toastError(title: string, description?: string): string | number
 export function toastSuccess(title: string, description?: string): string | number {
   return toast.success(title, { ...options, description });
 }
+
+export function toastInfo(title: string, description?: string): string | number {
+  return toast.info(title, { ...options, description });
+}
