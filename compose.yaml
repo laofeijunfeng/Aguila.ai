@@ -1,0 +1,20 @@
+name: aguila
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: aguila
+      POSTGRES_PASSWORD: aguila
+      POSTGRES_DB: aguila
+    ports:
+      - "5432:5432"
+    volumes:
+      - aguila-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aguila -d aguila"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  aguila-pg:
