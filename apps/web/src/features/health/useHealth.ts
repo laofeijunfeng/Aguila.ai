@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { request } from "@/lib/api";
 import { healthResponseSchema, type HealthResponse } from "./schema";
 
 export type HealthState =
@@ -25,8 +26,9 @@ export function useHealth() {
       if (!controller.signal.aborted) setResult({ attempt, state });
     };
 
-    fetch("/api/health", { signal: controller.signal, headers: { Accept: "application/json" } })
+    request("/api/health", { signal: controller.signal, headers: { Accept: "application/json" } })
       .then(async (response): Promise<HealthState> => {
+        if (!response) return { status: "unreachable", reason: "network" };
         const json: unknown = await response.json().catch(() => null);
         const parsed = healthResponseSchema.safeParse(json);
         if (response.ok && parsed.success) return { status: "ok", data: parsed.data };

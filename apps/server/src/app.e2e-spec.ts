@@ -6,6 +6,7 @@ import request from "supertest";
 import { AppModule } from "./app.module.js";
 import { configureApp } from "./app.setup.js";
 import { DbService } from "./db/db.service.js";
+import { Public } from "./auth/public.decorator.js";
 
 class EchoDto {
   @IsString()
@@ -13,6 +14,7 @@ class EchoDto {
 }
 
 @Controller("test")
+@Public()
 class TestController {
   @Post("echo")
   echo(@Body() dto: EchoDto): { name: string } {
@@ -99,16 +101,6 @@ describe("HTTP 契约（e2e）", () => {
         .post("/api/test/echo")
         .send({ name: "ok" })
         .expect(201, { name: "ok" });
-    });
-  });
-
-  describe("workspace 占位", () => {
-    it("带合法 X-Workspace-Id 请求头时正常响应（占位不拒绝）", () => {
-      ping.mockResolvedValueOnce({ status: "ok", latencyMs: 1 });
-      return request(app.getHttpServer())
-        .get("/api/health")
-        .set("X-Workspace-Id", "3f2504e0-4f89-41d3-9a0c-0305e82c3301")
-        .expect(200);
     });
   });
 

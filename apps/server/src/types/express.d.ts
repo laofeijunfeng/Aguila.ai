@@ -1,8 +1,10 @@
+import type { AuthContext } from "../auth/auth.types.js";
+
 declare global {
   namespace Express {
     interface Request {
-      /** workspace 上下文占位：来自 X-Workspace-Id（已校验为 UUID），无则 undefined */
-      workspaceId?: string;
+      /** 已认证的会话（AuthMiddleware 写入）；没有 Cookie 或会话无效时为 undefined */
+      auth?: AuthContext;
     }
   }
 }

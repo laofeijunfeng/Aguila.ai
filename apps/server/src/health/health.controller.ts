@@ -9,8 +9,10 @@ import type { Response } from "express";
 import { HealthResponseDto } from "./health.dto.js";
 import { HealthService } from "./health.service.js";
 import type { HealthResponse } from "./health.types.js";
+import { Public } from "../auth/public.decorator.js";
 
 @ApiTags("health")
+@Public()
 @Controller("health")
 export class HealthController {
   constructor(private readonly health: HealthService) {}

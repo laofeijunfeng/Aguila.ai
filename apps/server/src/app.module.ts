@@ -1,17 +1,19 @@
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
-import { APP_FILTER } from "@nestjs/core";
+import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { LoggerModule } from "nestjs-pino";
 import { join } from "node:path";
+import { AuthGuard } from "./auth/auth.guard.js";
+import { AuthModule } from "./auth/auth.module.js";
 import { HttpErrorFilter } from "./common/http-error.filter.js";
 import { buildPinoHttpOptions } from "./common/logging.js";
 import { EnvModule } from "./config/env.module.js";
 import { parseEnv, repoRoot } from "./config/env.js";
 import { EnvService } from "./config/env.service.js";
+import { ContextModule } from "./context/context.module.js";
 import { DbModule } from "./db/db.module.js";
 import { HealthModule } from "./health/health.module.js";
 import { StorageModule } from "./storage/storage.module.js";
-import { WorkspaceModule } from "./workspace/workspace.module.js";
 
 @Module({
   imports: [
@@ -26,11 +28,15 @@ import { WorkspaceModule } from "./workspace/workspace.module.js";
       inject: [EnvService],
       useFactory: (env: EnvService) => ({ pinoHttp: buildPinoHttpOptions(env) }),
     }),
+    ContextModule,
     DbModule,
     StorageModule,
-    WorkspaceModule,
+    AuthModule,
     HealthModule,
   ],
-  providers: [{ provide: APP_FILTER, useClass: HttpErrorFilter }],
+  providers: [
+    { provide: APP_FILTER, useClass: HttpErrorFilter },
+    { provide: APP_GUARD, useClass: AuthGuard },
+  ],
 })
 export class AppModule {}

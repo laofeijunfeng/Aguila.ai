@@ -5,16 +5,21 @@ import { join, resolve } from "node:path";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import type { NextFunction, Request, Response } from "express";
-import { RequestContextService } from "./workspace/request-context.service.js";
-import { WorkspaceMiddleware } from "./workspace/workspace.middleware.js";
+import { AuthMiddleware } from "./auth/auth.middleware.js";
+import { EnvService } from "./config/env.service.js";
 import { version } from "./version.js";
 
 /** HTTP 层装配：main.ts 与 e2e 测试共用，保证被测装配就是生产装配。 */
 export function configureApp(app: INestApplication): void {
   const express = app as NestExpressApplication;
-  const workspaceMiddleware = new WorkspaceMiddleware(app.get(RequestContextService));
+  const env = app.get(EnvService);
+  // 只有部署在反向代理之后才配置；否则 req.ip 就是真实来源。配错会让所有人共用代理 IP 的限流额度。
+  if (env.trustProxy) {
+    express.set("trust proxy", env.trustProxy);
+  }
+  const authMiddleware = app.get(AuthMiddleware);
   express.use((req: Request, res: Response, next: NextFunction) =>
-    workspaceMiddleware.use(req, res, next),
+    authMiddleware.use(req, res, next),
   );
 
   app.setGlobalPrefix("api");
@@ -27,6 +32,15 @@ export function configureApp(app: INestApplication): void {
   const webDist = resolve(import.meta.dirname, "../../../web/dist");
   if (existsSync(join(webDist, "index.html"))) {
     express.useStaticAssets(webDist, { index: "index.html" });
+    // SPA 回退：前端路由（/login、/settings…）的深链与刷新都回到 index.html；/api 与非 GET 请求照常走后续路由
+    express.use((req: Request, res: Response, next: NextFunction) => {
+      const isPageRequest = req.method === "GET" || req.method === "HEAD";
+      if (!isPageRequest || req.path.startsWith("/api")) {
+        next();
+        return;
+      }
+      res.sendFile(join(webDist, "index.html"));
+    });
   }
 
   const document = SwaggerModule.createDocument(

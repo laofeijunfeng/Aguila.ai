@@ -142,3 +142,32 @@
     }
   }
 }
+
+/* Toast 圆角跟 design-system 的 radius（sonner 默认 8px）；变量定义在 toaster 上，toast 规则才能继承到。 */
+[data-sonner-toaster] {
+  --border-radius: var(--radius) !important;
+}
+
+/* Toast 关闭按钮：视觉仍是 20px 圆钮，点击区扩到 44px（HIG 最小触达目标）。
+   sonner 的样式在运行时注入，排在我们的样式之后，这里必须用 !important 才能覆盖。 */
+[data-sonner-toast] [data-close-button] {
+  width: 44px !important;
+  height: 44px !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+[data-sonner-toast] [data-close-button]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 20px;
+  height: 20px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--popover);
+}
+[data-sonner-toast] [data-close-button]:hover::before {
+  background: var(--accent);
+}

@@ -14,7 +14,8 @@ export default defineConfig(({ mode }) => {
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
     server: {
       port: 5173,
-      proxy: { "/api": { target: apiProxyTarget, changeOrigin: true } },
+      // xfwd：把客户端 IP 放进 X-Forwarded-For，后端（TRUST_PROXY=loopback）才能按真实来源做 IP 限流
+      proxy: { "/api": { target: apiProxyTarget, changeOrigin: true, xfwd: true } },
     },
   };
 });

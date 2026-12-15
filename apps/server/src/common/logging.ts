@@ -23,7 +23,11 @@ export function buildPinoHttpOptions(env: EnvService): PinoHttpOptions {
     autoLogging: {
       ignore: (req) => (req.url ?? "").startsWith("/api/health"),
     },
-    redact: { paths: ["req.headers.authorization", "req.headers.cookie"], remove: true },
+    // pino 默认会记录响应头；登录响应的 Set-Cookie 带会话 token，必须和其他凭据头一样整体移除
+    redact: {
+      paths: ["req.headers.authorization", "req.headers.cookie", 'res.headers["set-cookie"]'],
+      remove: true,
+    },
   };
   if (env.nodeEnv === "development") {
     options.transport = {
