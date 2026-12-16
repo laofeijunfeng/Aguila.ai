@@ -1,6 +1,6 @@
 # Aguila
 
-AI 时代的 CRM：对话为主、界面确认、对象可插拔。**当前仓库是 0.0.1 的全栈脚手架 + 邮箱验证码登录 + 组织 / 空间两层（切换器、组织设置、改名）+ 成员管理（按邮箱添加、角色、移除、多组织切换）+ 客户档案（公司 / 联系人两层，不可删除）**——可安装、可迁移、可启动、可测试、可持续迭代；任务、商机等其余业务对象尚未开始。
+AI 时代的 CRM：对话为主、界面确认、对象可插拔。**当前仓库是 0.0.1 的全栈脚手架 + 邮箱验证码登录 + 组织 / 空间两层（切换器、组织设置、改名）+ 成员管理（按邮箱添加、角色、移除、多组织切换）+ 客户档案（公司 / 联系人两层，不可删除）+ 任务（可挂到任意记录，指派给人或助理，到期进视图）**——可安装、可迁移、可启动、可测试、可持续迭代；商机等其余业务对象尚未开始。
 
 ## 技术栈
 
@@ -125,6 +125,14 @@ macOS 安装 Node 22（不改默认 node）：`brew install node@22` 后在当�
   - `POST /api/contacts { name, email?, phone?, jobTitle?, companyId? }` → `201 { contact }`：姓名去首尾空白后 1–64 字符（`400`「联系人姓名不能为空」/「联系人姓名最多 64 个字符」）；邮箱可空，非空去空白转小写且必须合法（`400`「邮箱格式不正确」）；电话 ≤ 32（`400`「电话最多 32 个字符」）、职位 ≤ 64（`400`「职位最多 64 个字符」）；`companyId` 不在本空间 → `404`。同一事务写一条挂在所属公司上的 `created` 事件并刷新该公司的 `lastActivityAt`。
   - `GET /api/contacts/:id` → `200 { contact }`；`PATCH /api/contacts/:id { name?, email?, phone?, jobTitle?, companyId? }` → `200 { contact }`：规则同新建，至少带一项；`companyId: null` 表示改成无所属公司；事件挂在联系人**改后**所属的公司上，只刷新这家公司的 `lastActivityAt`。
   - `DELETE /api/contacts/:id` → 恒 `405 CANNOT_DELETE`「客户是核心对象，不能删除。」。
+- 任务（`/api/tasks/*`，AGI-5；id 一律对外 id：任务 `tsk_`；不在本空间一律 `404 NOT_FOUND`；空间内全体成员可建、改、完成、改派、删除，不分角色）：
+  - 对象形状：`{ id, title, status:"not_started"|"in_progress"|"done", due:{ date:"YYYY-MM-DD", time:"HH:mm"|null }|null, priority:"high"|"normal"|"low", assignee:{ kind:"member", user:{ id, email, removed } }|{ kind:"assistant" }|null, source:"user"|"assistant"|"workflow"|"import", links:[{ type:"company"|"contact", id, name }], notes, createdBy:{ id, email, removed }|null, createdAt, completedBy:{ user:{…}|null, source:"user"|"assistant"|"workflow" }|null, completedAt, updatedBy:{ id, email, removed }|null, updatedAt }`。`due` 存日期 + 可选时刻两列、不换算时区；逾期只看日期（带时刻的任务当天结束前不算逾期），时刻只用于同日内排序与显示。`assignee.removed` = 已移出组织（读时判断，可改派）。`links` 只含仍存在且同空间的记录（被删记录的关联读取时剔除）。
+  - `GET /api/tasks?status=&assignee=&record=` → `{ tasks, counts:{ all, notStarted, inProgress, done }, facets:{ memberIds:[usr_], assistant, unassigned, removed } }`：本空间全部任务，不分页；`status` 按状态，`assignee` 是 `usr_` 或 `assistant` / `none` / `removed`，两者可叠加；`record` 只取直接关联该记录的任务（不在本空间 → 404）；`counts` 与 `facets` 只受 `record` 范围影响，不随状态 / 指派人筛选变化。固定排序：未完成在前（到期日升序、无到期日在后、同日按时刻），已完成在后按完成时间倒序。
+  - `GET /api/tasks/next-due?companies=cmp_a,cmp_b&contacts=ctc_c` → `{ items:{ [id]:{ task:{ id, title, due, assignee } }|null } }`：每个请求的记录 id 都有键；取未完成、有到期日、最早的一条（逾期也算，同日按创建时间）。公司 = 直接关联该公司的任务 + 关联到该公司联系人的任务；联系人 = 直接关联；合计最多 100 个 id。
+  - `POST /api/tasks { title, due?, priority?, assignee?, links?, notes? }` → `201 { task }`：标题去首尾空白 1–200 字符（400「请填写标题」/「标题最多 200 个字符」）；到期日必须是真实日历日（400「到期日格式不正确」），过去日期允许；`priority` 缺省 normal；`assignee` 缺省当前用户、`null` = 未指派、成员必须是本组织正式成员（400 `ASSIGNEE_NOT_MEMBER`「指派人必须是当前空间的成员」）；`links` 每条必须在本空间存在（否则 400 `LINKED_RECORD_NOT_FOUND`「关联的记录不存在」），重复去重；备注不 trim、≤ 2000；来源恒为 user（请求体不接受 `source`）。同一事务写任务与关联。
+  - `GET /api/tasks/:id` → `{ task }`；`PATCH /api/tasks/:id { title?, status?, due?, priority?, assignee?, notes?, links?:{ add?, remove? } }` → `{ task }`：至少带一项；值没变的字段不算变化（无变化不刷新 `updatedAt`）；改到 `done` 写完成人 / 完成时间 / 完成来源，改到任何非完成态清空这三项；已完成任务仍可改其他字段。`due: null` 清空到期日。
+  - `DELETE /api/tasks/:id` → `204`：同一事务删关联、删任务，并在每条仍存在的关联记录上写一条 `activities(action = task_deleted)` 事件、刷新相关公司的 `lastActivityAt`。
+  - 服务层接缝（无 HTTP 路由，供 AGI-9 / AGI-19 / AGI-14 接入）：`TasksService.create(actor, input, { source:"assistant"|"workflow", approvedByUserId })` 写 `source` 并把 `createdBy` 记为批准人；`remove(…)` 的撤销即删除。
 - 错误体统一为 `{ error:{ code, message, requestId, details } }`，`code` 取 `VALIDATION_ERROR | UNAUTHORIZED | FORBIDDEN | NOT_FOUND | METHOD_NOT_ALLOWED | CONFLICT | RATE_LIMITED | SERVICE_UNAVAILABLE | INTERNAL_ERROR` 及各接口自定义码；`message` 为中文用户可读文案，不含堆栈与内部信息。
 - 请求 ID：读取合法的 `X-Request-Id`，否则生成 UUID；回写同名响应头并进入日志。`authorization` / `cookie` 请求头与 `set-cookie` 响应头在日志中脱敏。
 - OpenAPI：`/api/docs`（Swagger UI）与 `/api/docs-json`。
@@ -138,14 +146,15 @@ macOS 安装 Node 22（不改默认 node）：`brew install node@22` 后在当�
 - **多租户**：请求上下文由会话派生 `{ userId, organizationId, spaceId }`（`@CurrentSpaceId()` 读空间主键）；0.0.1 每组织一个默认空间（`spaces` 部分唯一索引）。业务表（客户档案起）强制带 `space_id` 并在 repository 层统一过滤。`org` 模块的组织 / 空间 / 成员查询全部带 `organization_id`，空间按 `public_id + organization_id` 解析；改名与成员管理要求 `organization_members.role = admin`（`@CurrentUser()` 取会话上下文）。登录落点记在 `users.last_space_id`；待加入记录在 `organization_pending_members`，登录时按邮箱转成 `organization_members`。
 - **客户档案**（AGI-4）：公司（`companies`）与联系人（`contacts`）两层，都是带 `space_id` 的业务表——repository 每个方法都按租户过滤，不在本空间的 id 一律 404。负责人存用户主键：写入时必须是本组织的正式成员（否则 `OWNER_NOT_MEMBER`），被移出组织后公司保留、`owner.removed` 读时按 `organization_members` 判断。每次写入在同一事务里往 `activities` 记一条事件（动作、`changes`、来源、操作人、时间），并把相关公司的 `last_activity_at` 推到同一时间，所以「最近活动时间」始终等于该公司最新一条事件；无变化的 PATCH 不写事件。公司与联系人不可删除：`DELETE` 在接口层恒回 405，仓库里没有删除路径。
 - **迁移**：纯 SQL、forward-only，文件进仓库；每个文件头部注释写明回滚 SQL。
+- **任务**（AGI-5）：`tasks`（任务：租户 `space_id`、对外 id `tsk_`、标题、状态、`due_date + due_time` 两列、优先级、指派类型 + 成员列、备注、来源、创建 / 完成 / 最后修改人及时间）与 `task_record_links`（任务 ↔ 记录多态关联：`record_type + record_id`，不建外键；记录存在性由 service 校验、读取时联表剔除）。附属记录的改动不写 `activities`；删除任务时对每条仍存在的关联记录写一条 `task_deleted`（`changes` 记任务对外 id 与标题）并刷新公司 `last_activity_at`（`greatest` 只往前推，同 AGI-4）。模板对象（AGI-11）接入时在 `tasks` 的可关联类型登记表加类型，不改表。迁移 `0005_tasks.sql`。
 - **文件存储**：只从 `FILE_STORAGE_DIR` 取根目录；上传 / 下载 / 路径归一化与防穿越 / workspace 鉴权 / 50MB 上传随 AGI-12 落地；文件二进制不入库。开发用邮件出站也在这棵目录下（`mail-outbox/`）。
 - **日志**：`LoggerModule`（nestjs-pino）；健康检查不记访问日志；pino-http 默认不记录请求体。
 - **前端**：语义 token 只在 `apps/web/src/index.css` 定义（`--ring` 取更深 neutral 以保证焦点环 ≥3:1；`muted-foreground` 只放在 background / card / popover 上）；组件只用 `bg-background` 一类语义类，不出现 hex。按钮 / 输入框 / 导航 / 图标按钮高 44px（菜单项与行内小按钮 36px，AGI-2 定稿）；验证码每格 48×52px；侧栏用 shadcn Sidebar（240px；桌面固定不折叠，<768px 收为抽屉），顶部空间切换器是 DropdownMenu；浏览器标题空间页「{空间名} · Aguila」、设置页「设置 · {空间名} · Aguila」；状态区 `aria-live`；错误用 `role="alert"`；Toast 右下、宽 400、可关闭、不自动消失。接口调用统一走 `lib/api.ts`（Zod 校验 + 统一错误体）。主题切换记忆在 `localStorage("aguila-theme")`，首次跟随系统。
-- **测试**：HTTP 契约测试用 `configureApp` 装配（与生产同一路径）；`auth.e2e-spec` / `org.e2e-spec` / `customers.e2e-spec` 跑真实 PostgreSQL 与文件出站；Playwright 跑生产形态。
+- **测试**：HTTP 契约测试用 `configureApp` 装配（与生产同一路径）；`auth.e2e-spec` / `org.e2e-spec` / `customers.e2e-spec` / `tasks.e2e-spec` 跑真实 PostgreSQL 与文件出站；Playwright 跑生产形态。
 
 ## 当前不包含
 
-业务对象（任务 / 商机 / 合同 / 回款）、视图、workflow、角色模板、对话助理与审批、pg-boss 队列、SSE、文件上传下载、多语言、新建 / 删除空间、删除组织、姓名 / 显示名、邀请邮件与邀请链接。这些按 `.xwing-task` 需求批次逐条落地；队列与 LLM harness（pi SDK）将在对应需求引入，基线已定（pg-boss、方案 B）。
+商机 / 合同 / 回款与模板对象、到期视图三栏（AGI-6）、活动时间线界面（AGI-7）、对话助理与审批、让助理处理与对话侧栏（AGI-8）、确认卡（AGI-9）、工作流与 workflow 编辑器（AGI-19）、角色模板与助理角色（AGI-20）、指标界面（AGI-22）、pg-boss 队列、SSE、文件上传下载、多语言、新建 / 删除空间、删除组织、姓名 / 显示名、邀请邮件与邀请链接。这些按 `.xwing-task` 需求批次逐条落地；队列与 LLM harness（pi SDK）将在对应需求引入，基线已定（pg-boss、方案 B）。
 
 ## 常见问题
 

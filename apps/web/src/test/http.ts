@@ -1,6 +1,7 @@
 import type { Mock } from "vitest";
 import { vi } from "vitest";
 import type { Company, Contact, Person } from "@/features/customers/schema";
+import type { NextDueItem, Task, TaskList } from "@/features/tasks/schema";
 import type { MemberItem, OrganizationSummary } from "@/features/organizations/schema";
 
 /** 测试里替身 fetch 用的最小 Response：同时提供 text() 与 json()。 */
@@ -213,7 +214,110 @@ export const CONTACTS: { contacts: Contact[] } = {
 /** 星河智造的联系人 tab：GET /api/contacts?companyId=（查询串的写法与 api.ts 的 withQuery 一致）。 */
 export const COMPANY_CONTACTS_PATH = `/api/contacts?companyId=${COMPANY_ID}`;
 
-/** 已登录页面共用的路由：会话 + 组织概览 + 我加入的组织 + 成员列表 + 客户档案。按需覆盖单个路径。 */
+/** 任务（AGI-5）的固定数据；日期用字符串日历日，格式语义见 features/tasks/lib/due.ts。 */
+export const TASK_ID = "tsk_7fK3qQ9mZx2PwR5t";
+export const TASK_DONE_ID = "tsk_5wEdRfTgYhUjIk2b";
+export const TASK_ASSISTANT_ID = "tsk_9cDeFgHiJkLmNo3p";
+
+const TASK_CREATED = "2026-12-14T10:22:00.000Z";
+const TASK_UPDATED = "2026-12-15T18:03:00.000Z";
+
+/** 未开始、普通、指派给自己、已关联星河智造。 */
+export const TASK: Task = {
+  id: TASK_ID,
+  title: "发合同初稿",
+  status: "not_started",
+  due: { date: "2026-12-18", time: null },
+  priority: "normal",
+  assignee: { kind: "member", user: { ...SELF_PERSON, removed: false } },
+  source: "user",
+  links: [{ type: "company", id: COMPANY_ID, name: STAR_COMPANY.name }],
+  notes: "",
+  createdBy: { ...SELF_PERSON, removed: false },
+  createdAt: TASK_CREATED,
+  completedBy: null,
+  completedAt: null,
+  updatedBy: { ...SELF_PERSON, removed: false },
+  updatedAt: TASK_UPDATED,
+};
+
+/** 已完成、高优先级、指派给他人。 */
+export const TASK_DONE: Task = {
+  id: TASK_DONE_ID,
+  title: "寄出报价单",
+  status: "done",
+  due: { date: "2026-12-10", time: null },
+  priority: "high",
+  assignee: { kind: "member", user: { ...OTHER_PERSON, removed: false } },
+  source: "user",
+  links: [],
+  notes: "",
+  createdBy: { ...SELF_PERSON, removed: false },
+  createdAt: TASK_CREATED,
+  completedBy: { user: { ...SELF_PERSON, removed: false }, source: "user" },
+  completedAt: "2026-12-15T09:00:00.000Z",
+  updatedBy: { ...SELF_PERSON, removed: false },
+  updatedAt: "2026-12-15T09:00:00.000Z",
+};
+
+/** 进行中、指派给助理、来源助理。 */
+export const TASK_ASSISTANT: Task = {
+  id: TASK_ASSISTANT_ID,
+  title: "整理会议纪要要点",
+  status: "in_progress",
+  due: { date: "2026-12-17", time: "09:00" },
+  priority: "low",
+  assignee: { kind: "assistant" },
+  source: "assistant",
+  links: [],
+  notes: "",
+  createdBy: { ...SELF_PERSON, removed: false },
+  createdAt: TASK_CREATED,
+  completedBy: null,
+  completedAt: null,
+  updatedBy: { ...SELF_PERSON, removed: false },
+  updatedAt: TASK_UPDATED,
+};
+
+/** 空任务列表（记录查询与默认 /api/tasks 的响应）。 */
+export const EMPTY_TASKLIST: TaskList = {
+  tasks: [],
+  counts: { all: 0, notStarted: 0, inProgress: 0, done: 0 },
+  facets: { memberIds: [], assistant: false, unassigned: false, removed: false },
+};
+
+/** 任务列表（按服务端排序：未完成在前按到期日升序，已完成在后）。 */
+export const TASKS: TaskList = {
+  tasks: [TASK_ASSISTANT, TASK, TASK_DONE],
+  counts: { all: 3, notStarted: 1, inProgress: 1, done: 1 },
+  facets: {
+    memberIds: [OTHER_PERSON.id, SELF_PERSON.id],
+    assistant: true,
+    unassigned: false,
+    removed: false,
+  },
+};
+
+/** next-due 没有到期任务时的响应。 */
+export const NEXT_DUE_NULL = { items: {} };
+
+/** next-due 有到期任务时的响应（键与请求的 id 一致）。 */
+export const NEXT_DUE: { items: Record<string, { task: NextDueItem } | null> } = {
+  items: {
+    [COMPANY_ID]: {
+      task: {
+        id: TASK_ID,
+        title: TASK.title,
+        due: { date: "2026-12-18", time: null },
+        assignee: TASK.assignee,
+      },
+    },
+  },
+};
+
+const ALL_COMPANY_IDS = COMPANIES.companies.map((company) => company.id).join(",");
+
+/** 已登录页面共用的路由：会话 + 组织概览 + 我加入的组织 + 成员列表 + 客户档案 + 任务默认空。按需覆盖单个路径。 */
 export function shellRoutes(overrides: Record<string, Route> = {}) {
   return {
     "/api/auth/me": () => jsonResponse(200, SESSION_INFO),
@@ -226,6 +330,15 @@ export function shellRoutes(overrides: Record<string, Route> = {}) {
     [`/api/companies/${COMPANY_ID}`]: () => jsonResponse(200, { company: STAR_COMPANY }),
     [COMPANY_CONTACTS_PATH]: () => jsonResponse(200, { contacts: [WANG_CONTACT] }),
     [`/api/contacts/${CONTACT_ID}`]: () => jsonResponse(200, { contact: WANG_CONTACT }),
+    "/api/tasks": () => jsonResponse(200, EMPTY_TASKLIST),
+    [`/api/tasks?record=${COMPANY_ID}`]: () => jsonResponse(200, EMPTY_TASKLIST),
+    [`/api/tasks?record=${CONTACT_ID}`]: () => jsonResponse(200, EMPTY_TASKLIST),
+    [`/api/tasks/${TASK_ID}`]: () => jsonResponse(200, { task: TASK }),
+    [`/api/tasks/next-due?companies=${COMPANY_ID}`]: () => jsonResponse(200, NEXT_DUE_NULL),
+    [`/api/tasks/next-due?contacts=${CONTACT_ID}`]: () => jsonResponse(200, NEXT_DUE_NULL),
+    // api.ts 的 withTaskQuery 会把逗号编码成 %2C，登记的路径要一致
+    [`/api/tasks/next-due?companies=${encodeURIComponent(ALL_COMPANY_IDS)}`]: () =>
+      jsonResponse(200, NEXT_DUE_NULL),
     ...overrides,
   };
 }

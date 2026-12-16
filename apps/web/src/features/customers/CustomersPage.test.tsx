@@ -73,7 +73,8 @@ describe("客户列表", () => {
     );
     expect(within(star).getByText(STAR_COMPANY.domain)).toBeInTheDocument();
     expect(within(star).getByText(SELF_PERSON.email)).toBeInTheDocument();
-    expect(within(star).getByText("无待办")).toBeInTheDocument();
+    // 「下一个到期任务」列在 next-due 返回后才显示「—」（不先闪一下）
+    expect(await within(star).findByText("—")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       COMPANIES_PATH,
       expect.objectContaining({ method: "GET" }),
@@ -86,7 +87,8 @@ describe("客户列表", () => {
     const removed = rowFor(REMOVED_OWNER_COMPANY);
     expect(within(removed).getByText("已移出成员")).toBeInTheDocument();
     expect(within(removed).queryByText("suqing@example.com")).not.toBeInTheDocument();
-    expect(within(rowFor(NO_OWNER_COMPANY)).getByText("—")).toBeInTheDocument();
+    // 负责人「—」与下一个到期任务「—」各一个（后者等 next-due 返回）
+    await waitFor(() => expect(within(rowFor(NO_OWNER_COMPANY)).getAllByText("—")).toHaveLength(2));
     expect(
       within(rowFor(NO_OWNER_COMPANY)).queryByText(STAR_COMPANY.domain),
     ).not.toBeInTheDocument();

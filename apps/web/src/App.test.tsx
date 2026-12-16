@@ -254,7 +254,7 @@ describe("App 路由与会话", () => {
     );
   });
 
-  it("侧栏：客户 / 联系人 / 概览 / 设置；在 /customers 时「客户」为当前页", async () => {
+  it("侧栏：客户 / 联系人 / 任务 / 概览 / 设置；在 /customers 时「客户」为当前页", async () => {
     vi.stubGlobal("fetch", authedRoutes());
     renderAt("/customers");
     expect(await screen.findByRole("heading", { level: 1, name: "客户" })).toBeInTheDocument();
@@ -263,8 +263,8 @@ describe("App 路由与会话", () => {
       within(sidebar)
         .getAllByRole("link")
         .map((link) => link.textContent)
-        .slice(0, 4),
-    ).toEqual(["客户", "联系人", "概览", "设置"]);
+        .slice(0, 5),
+    ).toEqual(["客户", "联系人", "任务", "概览", "设置"]);
     expect(within(sidebar).getByRole("link", { name: "客户" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -281,6 +281,7 @@ describe("App 路由与会话", () => {
     [`/customers/${COMPANY_ID}`, "星河智造"],
     ["/contacts", "联系人"],
     [`/contacts/${CONTACT_ID}`, "王芳"],
+    ["/tasks", "任务"],
   ])("路由冒烟：%s 渲染对应页面", async (path, heading) => {
     vi.stubGlobal("fetch", authedRoutes());
     renderAt(path);

@@ -27,7 +27,7 @@ export const companySchema = z.object({
   domain: z.string(),
   notes: z.string(),
   owner: ownerRef.nullable(),
-  /** ISO 8601；公司自身字段、它的联系人、它关联任务的任何新建或修改都会刷新。 */
+  /** ISO 8601；公司自身字段、它的联系人的任何新建或修改，以及关联任务的删除（AGI-5），都会刷新。 */
   lastActivityAt: z.string(),
   createdAt: z.string(),
 });

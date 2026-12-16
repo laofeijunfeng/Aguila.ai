@@ -3,17 +3,19 @@ import {
   bigint,
   bigserial,
   boolean,
+  date,
   index,
   integer,
   jsonb,
   pgTable,
   text,
+  time,
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { Pk, PublicId } from "../public-id.js";
 
-// Drizzle schema。0001_auth：账号 / 组织 / 空间 / 验证码 / 会话（AGI-1，Q1–Q8 全 A）；0002_rename_hint：一次性提示已看过（AGI-2，Q1=A）；0003_members：待加入记录、无组织会话、上次使用的空间（AGI-3，Q1=A Q2=A Q3=A）；0004_customers：公司 / 联系人 / 活动事件（AGI-4，Q1–Q6 全 A）。
+// Drizzle schema。0001_auth：账号 / 组织 / 空间 / 验证码 / 会话（AGI-1，Q1–Q8 全 A）；0002_rename_hint：一次性提示已看过（AGI-2，Q1=A）；0003_members：待加入记录、无组织会话、上次使用的空间（AGI-3，Q1=A Q2=A Q3=A）；0004_customers：公司 / 联系人 / 活动事件（AGI-4，Q1–Q6 全 A）；0005_tasks：任务 / 任务关联记录 / 活动事件加 task_deleted（AGI-5，Q1–Q7 全 A）。
 // 约定：实体表主键 bigint identity 只在库内用；public_id 是唯一出口（docs/adr/0001-public-ids.md）。
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
@@ -241,7 +243,8 @@ export const activities = pgTable(
     contactId: bigint("contact_id", { mode: "number" })
       .$type<Pk>()
       .references(() => contacts.id, { onDelete: "cascade" }),
-    action: text("action", { enum: ["created", "updated"] }).notNull(),
+    // AGI-5 Q6=A：删除任务时在每条关联记录上留一条事件；不动列（text），只扩 TS 枚举
+    action: text("action", { enum: ["created", "updated", "task_deleted"] }).notNull(),
     /** 改了哪些字段；created 事件为 null。 */
     changes: jsonb("changes").$type<ActivityChange[]>(),
     /** 写入来源：用户手工（本期唯一来源）/ 助理 / 工作流 / 导入。 */
@@ -260,6 +263,102 @@ export const activities = pgTable(
   ],
 );
 
+/**
+ * AGI-5 Q2=A：任务的到期日 = date + 可选 time 两列，原样存用户填的「12月17日 09:00」，
+ * 不换算时区；逾期只看日期（带时刻的任务当天结束前不算逾期），时刻只用于同日内排序与显示。
+ * due_date 为空时 due_time 也为空；有日期时时刻可空。
+ *
+ * AGI-5 Q3=A：指派人 = 类型 + 成员列：assignee_kind null = 未指派，assistant = 助理（不指成员），
+ * member = 某个用户（assignee_user_id）。被指派成员移出组织时任务保留，读时按成员关系判断 removed；
+ * 用户被删时置空（assignee_kind 保留 member，读时按 null 处理成「未指派」）。
+ *
+ * 完成：status = done 时写 completed_by_user_id / completed_source / completed_at；
+ * 改到任何非完成状态时三者清空（取消完成固定回到 not_started）。已完成任务仍可改其他字段。
+ */
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: pk(),
+    publicId: text("public_id").$type<PublicId<"tsk">>().notNull().unique(),
+    spaceId: bigint("space_id", { mode: "number" })
+      .$type<Pk>()
+      .notNull()
+      .references(() => spaces.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    status: text("status", { enum: ["not_started", "in_progress", "done"] })
+      .notNull()
+      .default("not_started"),
+    dueDate: date("due_date"),
+    dueTime: time("due_time"),
+    priority: text("priority", { enum: ["high", "normal", "low"] })
+      .notNull()
+      .default("normal"),
+    assigneeKind: text("assignee_kind", { enum: ["member", "assistant"] }),
+    assigneeUserId: bigint("assignee_user_id", { mode: "number" })
+      .$type<Pk>()
+      .references(() => users.id, { onDelete: "set null" }),
+    notes: text("notes").notNull().default(""),
+    source: text("source", { enum: ["user", "assistant", "workflow", "import"] })
+      .notNull()
+      .default("user"),
+    createdByUserId: bigint("created_by_user_id", { mode: "number" })
+      .$type<Pk>()
+      .references(() => users.id, { onDelete: "set null" }),
+    completedByUserId: bigint("completed_by_user_id", { mode: "number" })
+      .$type<Pk>()
+      .references(() => users.id, { onDelete: "set null" }),
+    completedSource: text("completed_source", { enum: ["user", "assistant", "workflow"] }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    updatedByUserId: bigint("updated_by_user_id", { mode: "number" })
+      .$type<Pk>()
+      .references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // 列表固定排序与到期视图：空间内按状态、到期日、时刻、创建时间
+    index("tasks_space_status_due_idx").on(
+      table.spaceId,
+      table.status,
+      table.dueDate,
+      table.dueTime,
+    ),
+  ],
+);
+
+/**
+ * AGI-5 Q4=A：任务 ↔ 记录的多态关联（不建外键；记录存在性、同空间、是否已删除由 service 校验，读取时再剔除）。
+ * record_type 目前只登记 company / contact；模板对象（AGI-11）落地时在登记表加类型，不改表。
+ * 条目没有对外 id：前端通过「任务 + 记录」引用它（docs/adr/0001-public-ids.md）。
+ */
+export const taskRecordLinks = pgTable(
+  "task_record_links",
+  {
+    id: pk(),
+    spaceId: bigint("space_id", { mode: "number" })
+      .$type<Pk>()
+      .notNull()
+      .references(() => spaces.id, { onDelete: "cascade" }),
+    taskId: bigint("task_id", { mode: "number" })
+      .$type<Pk>()
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    recordType: text("record_type", { enum: ["company", "contact"] }).notNull(),
+    recordId: bigint("record_id", { mode: "number" }).$type<Pk>().notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    // 同一记录只关联一次
+    uniqueIndex("task_record_links_task_record_key").on(
+      table.taskId,
+      table.recordType,
+      table.recordId,
+    ),
+    // 记录页任务 tab 与「下一个到期任务」：按记录找任务
+    index("task_record_links_space_record_idx").on(table.spaceId, table.recordType, table.recordId),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type OrganizationRow = typeof organizations.$inferSelect;
 export type OrganizationMemberRow = typeof organizationMembers.$inferSelect;
@@ -269,4 +368,6 @@ export type OrganizationPendingMemberRow = typeof organizationPendingMembers.$in
 export type EmailVerificationCodeRow = typeof emailVerificationCodes.$inferSelect;
 export type CompanyRow = typeof companies.$inferSelect;
 export type ContactRow = typeof contacts.$inferSelect;
+export type TaskRow = typeof tasks.$inferSelect;
+export type TaskRecordLinkRow = typeof taskRecordLinks.$inferSelect;
 export type ActivityRow = typeof activities.$inferSelect;

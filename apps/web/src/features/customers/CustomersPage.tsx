@@ -11,6 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useNextDue, type NextDueItem } from "@/features/tasks";
 import { useTransient } from "@/features/organizations/useTransient";
 import { useDocumentTitle } from "@/lib/document-title";
 import { CompanyRow } from "./CompanyRow";
@@ -39,6 +40,12 @@ export function CustomersPage() {
   const { sort, toggle } = useListSort<CompanySortKey>("name");
   const { state, retry, setRows } = useCompanies(query);
   const people = usePeople();
+  const companyIds = useMemo(
+    () => (state.status === "ready" ? state.rows.map((row) => row.id) : []),
+    [state],
+  );
+  const nextDue = useNextDue(companyIds);
+  const nextDueFor = (id: string): NextDueItem | null => nextDue.items[id] ?? null;
   const [flash, setFlash] = useState<{ id: string; token: number } | null>(null);
   const flashToken = useRef(0);
   const [createdId, markCreated] = useTransient<string>(CREATED_MS);
@@ -158,6 +165,11 @@ export function CustomersPage() {
                     flashToken={flash?.id === company.id ? flash.token : 0}
                     created={createdId === company.id}
                     onOpen={(id) => navigate(`/customers/${id}`)}
+                    nextDue={nextDueFor(company.id)}
+                    nextDueReady={nextDue.ready}
+                    onLocateTask={(companyId, taskId) =>
+                      navigate(`/customers/${companyId}?tab=tasks&locate=${taskId}`)
+                    }
                   />
                 ))}
             </TableBody>

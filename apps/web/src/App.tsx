@@ -8,6 +8,7 @@ import { CompanyRecordPage } from "@/features/customers/CompanyRecordPage";
 import { ContactRecordPage } from "@/features/customers/ContactRecordPage";
 import { ContactsPage } from "@/features/customers/ContactsPage";
 import { CustomersPage } from "@/features/customers/CustomersPage";
+import { TasksPage } from "@/features/tasks/TasksPage";
 import { HealthPage } from "@/features/health/HealthPage";
 import { EnterSpace } from "@/features/organizations/EnterSpace";
 import { OrganizationSettingsRoute } from "@/features/organizations/OrganizationSettingsRoute";
@@ -23,7 +24,12 @@ export default function App() {
         closeButton
         toastOptions={{
           closeButtonAriaLabel: "关闭提示",
-          classNames: { title: "!text-sm !font-medium", description: "!text-[13px]" },
+          classNames: {
+            title: "!text-sm !font-medium",
+            description: "!text-[13px]",
+            // 完成提示的「撤销」：32px 高（AGI-5 final-06）
+            actionButton: "!h-8 !rounded-md !px-3 !text-[13px]",
+          },
         }}
         containerAriaLabel="通知"
         style={{ "--width": "400px" } as CSSProperties}
@@ -38,6 +44,8 @@ export default function App() {
             <Route path="/customers" element={<CustomersPage />} />
             <Route path="/customers/:companyId" element={<CompanyRecordPage />} />
             <Route path="/contacts" element={<ContactsPage />} />
+            {/* 任务（AGI-5）：到期（AGI-6 占位）与全部两个页签 */}
+            <Route path="/tasks" element={<TasksPage />} />
             <Route path="/contacts/:contactId" element={<ContactRecordPage />} />
             {/* 切换空间：切换器菜单项与直达网址共用（/settings/* 不会被它吞掉） */}
             <Route path="/spaces/:spaceId" element={<EnterSpace />} />

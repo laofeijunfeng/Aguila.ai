@@ -16,6 +16,7 @@ import { DbModule } from "./db/db.module.js";
 import { HealthModule } from "./health/health.module.js";
 import { OrgModule } from "./org/org.module.js";
 import { StorageModule } from "./storage/storage.module.js";
+import { TasksModule } from "./tasks/tasks.module.js";
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { StorageModule } from "./storage/storage.module.js";
     HealthModule,
     OrgModule,
     CustomersModule,
+    TasksModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: HttpErrorFilter },

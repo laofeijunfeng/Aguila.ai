@@ -110,7 +110,7 @@ describe("公司记录页", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
 
     await pressTab("联系人", "ArrowRight", "任务");
-    expect(screen.getByText("暂无任务")).toBeInTheDocument();
+    expect(screen.getByText("还没有任务")).toBeInTheDocument();
     await pressTab("任务", "ArrowRight", "活动");
     expect(screen.getByText("暂无活动")).toBeInTheDocument();
     await pressTab("活动", "ArrowRight", "文件");

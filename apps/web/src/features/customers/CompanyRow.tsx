@@ -4,6 +4,7 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { flashClass, useFlash } from "@/hooks/useFlash";
 import { cn } from "cn";
 import { formatFullTime, formatRelativeTime } from "./lib/time";
+import { NextDueCell, type NextDueItem } from "@/features/tasks";
 import { NameAvatar } from "./NameAvatar";
 import { OwnerCell } from "./OwnerCell";
 import type { Company } from "./schema";
@@ -15,13 +16,27 @@ interface CompanyRowProps {
   /** 刚建好的行：名字旁短暂显示勾 +「已创建」。 */
   created: boolean;
   onOpen: (id: string) => void;
+  /** 该公司的「下一个到期任务」（批量取数）；null = 无待办。 */
+  nextDue: NextDueItem | null;
+  /** next-due 是否已返回（未返回时这一格留空）。 */
+  nextDueReady?: boolean;
+  /** 点列表列里「下一个到期任务」：定位到该公司的任务 tab 并高亮（Q1–Q7=A）。 */
+  onLocateTask: (companyId: string, taskId: string) => void;
 }
 
 /**
- * 客户表的一行：首字方块 + 名称链接 + 域名副文本（+「已创建」）/ 负责人 / 下一个到期任务（恒「无待办」）/
+ * 客户表的一行：首字方块 + 名称链接 + 域名副文本（+「已创建」）/ 负责人 / 下一个到期任务（标题 + 到期；无待办为「—」）/
  * 最近活动时间（相对时间，title 完整时间）。整行可点打开记录页，键盘走名称链接。
  */
-export function CompanyRow({ company, flashToken, created, onOpen }: CompanyRowProps) {
+export function CompanyRow({
+  company,
+  flashToken,
+  created,
+  onOpen,
+  nextDue,
+  nextDueReady = true,
+  onLocateTask,
+}: CompanyRowProps) {
   const phase = useFlash(flashToken);
   return (
     <TableRow
@@ -55,7 +70,13 @@ export function CompanyRow({ company, flashToken, created, onOpen }: CompanyRowP
         <OwnerCell owner={company.owner} />
       </TableCell>
       <TableCell>
-        <span className="text-muted-foreground">无待办</span>
+        <NextDueCell
+          item={nextDue}
+          ready={nextDueReady}
+          onLocate={() => {
+            if (nextDue !== null) onLocateTask(company.id, nextDue.id);
+          }}
+        />
       </TableCell>
       <TableCell>
         <span title={formatFullTime(company.lastActivityAt)}>

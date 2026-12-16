@@ -25,6 +25,7 @@ import { useSpaceSession } from "@/features/auth/useSession";
 const NAV_ITEMS = [
   { to: "/customers", label: "客户", end: false },
   { to: "/contacts", label: "联系人", end: false },
+  { to: "/tasks", label: "任务", end: false },
   { to: "/", label: "概览", end: true },
   { to: "/settings", label: "设置", end: false },
 ] as const;
