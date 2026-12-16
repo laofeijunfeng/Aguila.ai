@@ -55,6 +55,20 @@ export interface JoinedOrganizationList {
   organizations: JoinedOrganization[];
 }
 
+/**
+ * 成员目录的一行（AGI-4 Q3=A）：只有对外 id 与邮箱——选负责人、显示负责人邮箱需要的数据，
+ * 不含角色、不含待加入；任何有组织的会话都可读（成员列表则仅管理员）。
+ */
+export interface Person {
+  id: PublicId<"usr">;
+  email: string;
+}
+
+/** GET /api/organizations/current/people：本组织全部正式成员，按邮箱升序。 */
+export interface PersonList {
+  people: Person[];
+}
+
 /** 改名响应：对外 id + 新名称。 */
 export interface NamedEntity<K extends "org" | "spc"> {
   id: PublicId<K>;

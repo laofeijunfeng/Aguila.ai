@@ -38,6 +38,7 @@ import {
   MemberParamsDto,
   OrganizationDto,
   OrganizationOverviewDto,
+  PersonListDto,
   RenameOrganizationDto,
   RenameSpaceDto,
   SpaceParamsDto,
@@ -58,6 +59,7 @@ import type {
   MemberList,
   NamedEntity,
   OrganizationOverview,
+  PersonList,
 } from "./org.types.js";
 
 const NO_SESSION = { type: ErrorResponseDto, description: "没有会话" };
@@ -104,6 +106,17 @@ export class OrganizationsController {
   @ApiUnauthorizedResponse(NO_SESSION)
   overview(@CurrentUser() auth: OrgAuthContext): Promise<OrganizationOverview> {
     return this.org.getOverview(auth);
+  }
+
+  @Get("current/people")
+  @ApiOperation({
+    summary:
+      "成员目录（AGI-4 Q3=A）：本组织全部正式成员的对外 id 与邮箱，按邮箱升序；任何成员可读，不含待加入",
+  })
+  @ApiOkResponse({ type: PersonListDto })
+  @ApiUnauthorizedResponse(NO_SESSION)
+  people(@CurrentUser() auth: OrgAuthContext): Promise<PersonList> {
+    return this.org.listPeople(auth);
   }
 
   @Get("current/members")

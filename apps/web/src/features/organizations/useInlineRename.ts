@@ -32,22 +32,44 @@ export interface InlineRename {
   submit: () => Promise<boolean>;
 }
 
+export interface InlineRenameOptions {
+  /** 允许清空（如公司域名）：空值照常保存。默认空值不保存，由调用方禁用保存并提示「不能为空」。 */
+  allowEmpty?: boolean;
+  /** 保存前的本地校验（如域名格式）：返回 false 不保存，提示由调用方按同一规则就近显示。 */
+  validate?: (value: string) => boolean;
+  /** 保存失败时交给它反馈（如 Toast）并保留编辑态，不再设置行内 error。 */
+  onError?: (error: unknown) => void;
+}
+
 /**
  * 行内改名的状态机（design-system「行内编辑」）：显示 → 编辑 → 保存中 → 已保存 / 失败保留输入。
- * Esc 取消恢复原值；失焦不保存也不取消。
+ * Esc 取消恢复原值；失焦不保存也不取消。空间 / 组织改名与客户档案的行内属性共用。
  */
-export function useInlineRename(current: string, save: SaveName): InlineRename {
+export function useInlineRename(
+  current: string,
+  save: SaveName,
+  { allowEmpty = false, validate, onError }: InlineRenameOptions = {},
+): InlineRename {
   const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(current);
+  const [value, setValueState] = useState(current);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 同一帧内连按两次 Enter 时 state 还没来得及更新，用 ref 挡住并发提交
   const inFlight = useRef(false);
 
+  /**
+   * 改动输入时清掉上一次保存失败的原因：改完直接按 Enter 就能再存（AGI-4 审查发现，
+   * 之前服务端报错后 Enter 一直被旧错误挡着，只能点「保存」）。
+   */
+  const setValue = useCallback((next: string) => {
+    setValueState(next);
+    setError(null);
+  }, []);
+
   const start = useCallback(
     (initial?: string) => {
-      setValue(initial ?? current);
+      setValueState(initial ?? current);
       setError(null);
       setSaved(false);
       setEditing(true);
@@ -62,7 +84,8 @@ export function useInlineRename(current: string, save: SaveName): InlineRename {
 
   const submit = useCallback(async (): Promise<boolean> => {
     const name = value.trim();
-    if (name === "" || inFlight.current) return false;
+    const blocked = name === "" ? !allowEmpty : validate !== undefined && !validate(name);
+    if (blocked || inFlight.current) return false;
     inFlight.current = true;
     setSaving(true);
     try {
@@ -72,13 +95,17 @@ export function useInlineRename(current: string, save: SaveName): InlineRename {
       setError(null);
       return true;
     } catch (cause) {
-      setError(describeSaveError(cause));
+      if (onError) {
+        onError(cause);
+      } else {
+        setError(describeSaveError(cause));
+      }
       return false;
     } finally {
       inFlight.current = false;
       setSaving(false);
     }
-  }, [value, save]);
+  }, [value, save, allowEmpty, validate, onError]);
 
   return { editing, value, saving, saved, error, start, cancel, setValue, submit };
 }

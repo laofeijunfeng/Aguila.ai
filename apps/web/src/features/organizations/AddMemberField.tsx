@@ -5,11 +5,9 @@ import { FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { ApiError } from "@/lib/api";
+import { EMAIL_PATTERN } from "@/lib/email";
 import { addMember } from "./api";
 import type { MemberItem } from "./schema";
-
-/** 与服务端 @IsEmail()（validator.js 默认要求域名带后缀）一致：恰好一个 @，两侧非空，没有空白，域名至少有一个点。 */
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Feedback = { kind: "success" } | { kind: "error"; message: string };
 

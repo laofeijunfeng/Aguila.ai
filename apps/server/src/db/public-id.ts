@@ -5,7 +5,7 @@ import { randomInt } from "node:crypto";
  * 形态：实体前缀 + "_" + 16 位 base62（crypto.randomInt 逐位生成，约 95 bit 随机；碰撞由 public_id 唯一索引兜底）。
  * 会话 token、验证码、内部日志这类不被前端引用的记录不需要对外 id。
  */
-export const PUBLIC_ID_KINDS = ["usr", "org", "spc", "mem", "pdm"] as const;
+export const PUBLIC_ID_KINDS = ["usr", "org", "spc", "mem", "pdm", "cmp", "ctc"] as const;
 export type PublicIdKind = (typeof PUBLIC_ID_KINDS)[number];
 
 export type PublicId<K extends PublicIdKind = PublicIdKind> = `${K}_${string}`;

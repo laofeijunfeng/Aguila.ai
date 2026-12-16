@@ -14,6 +14,7 @@ import type {
   MemberList,
   NamedEntity,
   OrganizationOverview,
+  PersonList,
   SpaceSummary,
 } from "./org.types.js";
 
@@ -98,6 +99,14 @@ export class OrgService {
   async getMembers(actor: Actor): Promise<MemberList> {
     await this.requireAdmin(actor);
     return { members: await this.repository.listMemberItems(this.db.db, actor.organizationId) };
+  }
+
+  /**
+   * AGI-4 Q3=A：成员目录——选负责人、显示负责人邮箱的数据来源。任何有组织的会话都可读；
+   * 只给对外 id 与邮箱，不含角色、不含待加入（成员列表仍仅管理员）。
+   */
+  async listPeople(actor: Actor): Promise<PersonList> {
+    return { people: await this.repository.listPeople(this.db.db, actor.organizationId) };
   }
 
   /**

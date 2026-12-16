@@ -11,6 +11,7 @@ import { EnvModule } from "./config/env.module.js";
 import { parseEnv, repoRoot } from "./config/env.js";
 import { EnvService } from "./config/env.service.js";
 import { ContextModule } from "./context/context.module.js";
+import { CustomersModule } from "./customers/customers.module.js";
 import { DbModule } from "./db/db.module.js";
 import { HealthModule } from "./health/health.module.js";
 import { OrgModule } from "./org/org.module.js";
@@ -35,6 +36,7 @@ import { StorageModule } from "./storage/storage.module.js";
     AuthModule,
     HealthModule,
     OrgModule,
+    CustomersModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: HttpErrorFilter },

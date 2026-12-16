@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { SESSION_EXPIRED_EVENT } from "./lib/api";
 import {
+  COMPANY_ID,
+  CONTACT_ID,
   ERROR_401,
   jsonResponse,
   mockRoutes,
@@ -250,5 +252,38 @@ describe("App 路由与会话", () => {
       "/api/auth/me/space",
       expect.objectContaining({ method: "PUT" }),
     );
+  });
+
+  it("侧栏：客户 / 联系人 / 概览 / 设置；在 /customers 时「客户」为当前页", async () => {
+    vi.stubGlobal("fetch", authedRoutes());
+    renderAt("/customers");
+    expect(await screen.findByRole("heading", { level: 1, name: "客户" })).toBeInTheDocument();
+    const sidebar = screen.getByRole("complementary", { name: "侧边栏" });
+    expect(
+      within(sidebar)
+        .getAllByRole("link")
+        .map((link) => link.textContent)
+        .slice(0, 4),
+    ).toEqual(["客户", "联系人", "概览", "设置"]);
+    expect(within(sidebar).getByRole("link", { name: "客户" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(sidebar).getByRole("link", { name: "联系人" })).toHaveAttribute(
+      "href",
+      "/contacts",
+    );
+    expect(within(sidebar).getByRole("link", { name: "概览" })).not.toHaveAttribute("aria-current");
+  });
+
+  it.each([
+    ["/customers", "客户"],
+    [`/customers/${COMPANY_ID}`, "星河智造"],
+    ["/contacts", "联系人"],
+    [`/contacts/${CONTACT_ID}`, "王芳"],
+  ])("路由冒烟：%s 渲染对应页面", async (path, heading) => {
+    vi.stubGlobal("fetch", authedRoutes());
+    renderAt(path);
+    expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeInTheDocument();
   });
 });

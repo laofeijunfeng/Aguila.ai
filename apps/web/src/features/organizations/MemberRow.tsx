@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { Check, Ellipsis, Shield, Trash2, User } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -13,11 +13,11 @@ import {
 import { TableCell, TableRow } from "@/components/ui/table";
 import { cn } from "cn";
 import { initialOf } from "@/lib/initial";
+import { flashClass, useFlash } from "@/hooks/useFlash";
 import type { MemberItem, MemberRole } from "./schema";
 import { useRefocusAfterEdit } from "./useRefocusAfterEdit";
 
 const ROLE_LABEL = { admin: "组织管理员", member: "成员" } as const;
-const FADE_MS = 1000;
 
 /** 加入时间按浏览器本地时区显示为 YYYY-MM-DD（设计稿示例 2026-12-15）。 */
 function formatDate(iso: string): string {
@@ -25,43 +25,6 @@ function formatDate(iso: string): string {
   if (Number.isNaN(date.getTime())) return "—";
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-type FlashPhase = "lit" | "fading" | "done";
-
-/**
- * 新行高亮（flashToken 每次高亮都换新值）：先带着 accent 底色画一帧，再在 1 秒内淡出到透明；
- * 结束后不再加任何类，hover 恢复表格默认的过渡。
- * 两层 requestAnimationFrame 是为了保证带底色的那一帧真的被画出来，否则不会有淡出。
- */
-function useFlash(token: number): FlashPhase | null {
-  const [progress, setProgress] = useState<{
-    token: number;
-    phase: Exclude<FlashPhase, "lit">;
-  } | null>(null);
-
-  useEffect(() => {
-    if (token === 0) return;
-    const frames: number[] = [];
-    let timer: number | undefined;
-    frames.push(
-      window.requestAnimationFrame(() => {
-        frames.push(
-          window.requestAnimationFrame(() => {
-            setProgress({ token, phase: "fading" });
-            timer = window.setTimeout(() => setProgress({ token, phase: "done" }), FADE_MS);
-          }),
-        );
-      }),
-    );
-    return () => {
-      for (const frame of frames) window.cancelAnimationFrame(frame);
-      window.clearTimeout(timer);
-    };
-  }, [token]);
-
-  if (token === 0) return null;
-  return progress?.token === token ? progress.phase : "lit";
 }
 
 interface MemberRowProps {
@@ -106,10 +69,7 @@ export function MemberRow({
       data-testid="member-row"
       data-status={member.status}
       data-email={member.email}
-      className={cn(
-        phase === "lit" && "bg-accent/55 motion-reduce:bg-transparent",
-        phase !== null && "duration-1000",
-      )}
+      className={flashClass(phase)}
     >
       <TableCell>
         <div className="flex items-center gap-2.5">

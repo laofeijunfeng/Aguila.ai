@@ -13,7 +13,7 @@ import {
   type SpaceRow,
 } from "../db/schema/index.js";
 import type { OrgRole } from "../auth/auth.types.js";
-import type { MemberItem } from "./org.types.js";
+import type { MemberItem, Person } from "./org.types.js";
 
 /** 成员列表行的对外 id：正式成员 mem_ 或待加入记录 pdm_（AGI-3 Q1=A）。 */
 export type MemberItemId = PublicId<"mem"> | PublicId<"pdm">;
@@ -175,6 +175,16 @@ export class OrgRepository {
         return record ? [record.item] : [];
       }),
     ];
+  }
+
+  /** AGI-4 Q3=A：成员目录——本组织全部正式成员，只给对外 id 与邮箱，按邮箱升序；不含待加入记录。 */
+  listPeople(db: AppExecutor, organizationId: Pk): Promise<Person[]> {
+    return db
+      .select({ id: users.publicId, email: users.email })
+      .from(organizationMembers)
+      .innerJoin(users, eq(organizationMembers.userId, users.id))
+      .where(eq(organizationMembers.organizationId, organizationId))
+      .orderBy(asc(users.email));
   }
 
   /** 按对外 id 取一行（待加入或正式成员）及其库内主键；不在本组织返回 undefined。 */

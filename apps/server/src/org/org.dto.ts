@@ -3,7 +3,7 @@ import { IsIn, IsString, Matches } from "class-validator";
 import { EmailDto } from "../auth/auth.dto.js";
 import type { OrgRole } from "../auth/auth.types.js";
 import { publicIdPattern, publicIdPatternAny, type PublicId } from "../db/public-id.js";
-import type { JoinedOrganization, MemberItem, SpaceSummary } from "./org.types.js";
+import type { JoinedOrganization, MemberItem, Person, SpaceSummary } from "./org.types.js";
 
 /** 名称只校验类型；非空与长度规则在 OrgService（单一来源，接口与将来的助理工具共用）。 */
 export class RenameSpaceDto {
@@ -145,4 +145,24 @@ export class MemberListDto {
 export class MemberEnvelopeDto {
   @ApiProperty({ type: MemberItemDto })
   member!: MemberItem;
+}
+
+/** AGI-4 Q3=A：成员目录的一行——只有对外 id 与邮箱。 */
+export class PersonDto {
+  @ApiProperty({
+    description: "用户的对外 id（选负责人时作为 ownerUserId 传回）",
+    example: "usr_7fK3qQ9mZx2PwR5t",
+  })
+  id!: string;
+
+  @ApiProperty({ description: "登录邮箱" })
+  email!: string;
+}
+
+export class PersonListDto {
+  @ApiProperty({
+    type: [PersonDto],
+    description: "本组织全部正式成员，按邮箱升序；不含待加入、不含角色",
+  })
+  people!: Person[];
 }
